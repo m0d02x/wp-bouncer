@@ -166,6 +166,10 @@ $has_instance = ! empty( $settings['instance_id'] );
                             <?php esc_html_e( 'Select the WhatsApp instance for sending messages.', 'wc-bouncer-whatsapp' ); ?>
                         </p>
                         <p id="instance_error" class="bouncer-form-error" style="display: none;"></p>
+                        <details id="instance_error_details" class="bouncer-form-description" style="display: none;">
+                            <summary><?php esc_html_e( 'Technical details', 'wc-bouncer-whatsapp' ); ?></summary>
+                            <pre id="instance_error_body" style="white-space: pre-wrap; overflow-wrap: anywhere;"></pre>
+                        </details>
 
                         <div id="instance_info" class="bouncer-instance-info" style="display: none;">
                             <span class="dashicons dashicons-whatsapp"></span>
@@ -1413,6 +1417,8 @@ $has_instance = ! empty( $settings['instance_id'] );
     var apiKeyInput = $('#api_key');
     var instanceSelect = $('#instance_id');
     var errorP = $('#instance_error');
+    var errorDetails = $('#instance_error_details');
+    var errorBody = $('#instance_error_body');
     var instanceInfo = $('#instance_info');
     var currentInstance = <?php echo wp_json_encode( $settings['instance_id'] ?? '' ); ?>;
     var currentInstanceType = <?php echo wp_json_encode( $settings['instance_type'] ?? '' ); ?>;
@@ -2371,11 +2377,22 @@ $has_instance = ! empty( $settings['instance_id'] );
 
     instanceSelect.on('change', updateInstanceInfo);
 
+    function showInstanceError(message, details) {
+        errorP.text(message).show();
+        if (details) {
+            errorBody.text(details);
+            errorDetails.show().prop('open', false);
+        } else {
+            errorBody.empty();
+            errorDetails.hide().prop('open', false);
+        }
+    }
+
     function fetchInstances(forceRefresh) {
         var apiKey = apiKeyInput.val().trim();
 
         if (!apiKey) {
-            errorP.text(<?php echo wp_json_encode( __( 'Enter an API key first.', 'wc-bouncer-whatsapp' ) ); ?>).show();
+            showInstanceError(<?php echo wp_json_encode( __( 'Enter an API key first.', 'wc-bouncer-whatsapp' ) ); ?>, '');
             return;
         }
 
@@ -2383,11 +2400,13 @@ $has_instance = ! empty( $settings['instance_id'] );
         var cachedInstances = !forceRefresh ? readCache(cacheId) : null;
         if (cachedInstances) {
             errorP.hide();
+            errorDetails.hide();
             populateInstances(cachedInstances);
             return;
         }
 
         errorP.hide();
+        errorDetails.hide();
         showLoading(true);
 
         $.ajax({
@@ -2396,7 +2415,8 @@ $has_instance = ! empty( $settings['instance_id'] );
             data: {
                 action: 'wc_bouncer_fetch_instances',
                 nonce: <?php echo wp_json_encode( wp_create_nonce( 'wc_bouncer_fetch_instances' ) ); ?>,
-                api_key: apiKey
+                api_key: apiKey,
+                trigger: forceRefresh ? 'manual' : 'automatic'
             },
             success: function(response) {
                 showLoading(false);
@@ -2405,13 +2425,20 @@ $has_instance = ! empty( $settings['instance_id'] );
                     writeCache(cacheId, response.data.instances);
                     populateInstances(response.data.instances);
                 } else {
-                    var msg = response.data && response.data.message ? response.data.message : <?php echo wp_json_encode( __( 'Failed to fetch instances.', 'wc-bouncer-whatsapp' ) ); ?>;
-                    errorP.text(msg).show();
+                    var data = response.data || {};
+                    var status = data.code ? 'HTTP ' + data.code : (data.error_code || 'transport error');
+                    var duration = data.duration_ms ? ' in ' + data.duration_ms + ' ms' : '';
+                    var details = [status + duration];
+                    if (data.json_error) details.push('JSON: ' + data.json_error);
+                    if (data.body) details.push(data.body);
+                    showInstanceError(data.message || <?php echo wp_json_encode( __( 'Failed to fetch instances.', 'wc-bouncer-whatsapp' ) ); ?>, details.join('\n\n'));
                 }
             },
-            error: function() {
+            error: function(xhr, textStatus, errorThrown) {
                 showLoading(false);
-                errorP.text(<?php echo wp_json_encode( __( 'Network error.', 'wc-bouncer-whatsapp' ) ); ?>).show();
+                var details = ['WordPress AJAX: ' + (xhr.status || 0) + ' ' + (errorThrown || textStatus)];
+                if (xhr.responseText) details.push(xhr.responseText.slice(0, 8192));
+                showInstanceError(<?php echo wp_json_encode( __( 'Could not complete the instance request.', 'wc-bouncer-whatsapp' ) ); ?>, details.join('\n\n'));
             }
         });
     }
