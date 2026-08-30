@@ -178,32 +178,40 @@ class ApiClient {
             $headers['X-API-Key'] = $key;
         }
 
-        $response = wp_remote_get(
+        $started_at = microtime( true );
+        $response   = wp_remote_get(
             $endpoint,
             [
                 'headers' => $headers,
                 'timeout' => 10,
             ]
         );
+        $duration_ms = (int) round( ( microtime( true ) - $started_at ) * 1000 );
 
         if ( is_wp_error( $response ) ) {
             return [
                 'success'        => false,
                 'response_code'  => 0,
                 'response_body'  => $response->get_error_message(),
+                'error_code'     => $response->get_error_code(),
+                'duration_ms'    => $duration_ms,
                 'raw'            => $response,
                 'data'           => null,
             ];
         }
 
-        $code = wp_remote_retrieve_response_code( $response );
-        $body = wp_remote_retrieve_body( $response );
-        $data = json_decode( $body, true );
+        $code       = wp_remote_retrieve_response_code( $response );
+        $body       = wp_remote_retrieve_body( $response );
+        $data       = json_decode( $body, true );
+        $json_error = JSON_ERROR_NONE === json_last_error() ? '' : json_last_error_msg();
 
         return [
-            'success'        => $code >= 200 && $code < 300,
+            'success'        => $code >= 200 && $code < 300 && '' === $json_error && is_array( $data ),
             'response_code'  => $code,
             'response_body'  => $body,
+            'error_code'     => '' !== $json_error ? 'invalid_json' : '',
+            'json_error'     => $json_error,
+            'duration_ms'    => $duration_ms,
             'raw'            => $response,
             'data'           => $data,
         ];
