@@ -81,6 +81,69 @@ class CartBountySender {
         return $preview;
     }
 
+    /**
+     * Live pipeline of abandoned carts with per-step due state — for the admin
+     * Activity tab. Read-only: never sends or marks anything.
+     *
+     * @return array{
+     *   available: bool,
+     *   enabled: bool,
+     *   next_check: int|false,
+     *   sent_count: int,
+     *   carts: array<int, array{id:int, name:string, phone:string, total:string, currency:string, abandoned_time:string, steps:array<int, array{step:int, due:bool, was_sent:bool}>}>
+     * }
+     */
+    public function get_cart_pipeline( int $limit = 50 ): array {
+        $summary = $this->get_status_summary();
+
+        $pipeline = [
+            'available'  => (bool) $summary['available'],
+            'enabled'    => (bool) $summary['enabled'],
+            'next_check' => function_exists( 'wp_next_scheduled' )
+                ? wp_next_scheduled( AbandonedOrdersScanner::CRON_HOOK )
+                : false,
+            'sent_count' => (int) $summary['sent_count'],
+            'carts'      => [],
+        ];
+
+        if ( ! $pipeline['available'] ) {
+            return $pipeline;
+        }
+
+        $enabled_steps = array_map( 'intval', (array) $this->settings->get( 'cartbounty_steps', [] ) );
+
+        foreach ( $this->repository->get_recent_abandoned_carts( $limit ) as $cart ) {
+            $cart_id = (int) ( $cart['id'] ?? 0 );
+
+            if ( $cart_id <= 0 ) {
+                continue;
+            }
+
+            $steps = [];
+
+            foreach ( $enabled_steps as $step ) {
+                $steps[] = [
+                    'step'     => $step,
+                    'due'      => $this->repository->is_cart_due_for_step( $cart, $step ) && ! $this->was_sent( $cart_id, $step ),
+                    'was_sent' => $this->was_sent( $cart_id, $step ),
+                ];
+            }
+
+            $pipeline['carts'][] = [
+                'id'             => $cart_id,
+                'name'           => trim( (string) ( $cart['name'] ?? '' ) . ' ' . (string) ( $cart['surname'] ?? '' ) ),
+                'phone'          => (string) ( $cart['phone'] ?? '' ),
+                'total'          => (string) ( $cart['cart_total'] ?? '' ),
+                'currency'       => (string) ( $cart['currency'] ?? '' ),
+                'abandoned_time' => (string) ( $cart['time'] ?? '' ),
+                'steps'          => $steps,
+                'due_any'        => ! empty( array_filter( $steps, static fn( $s ) => $s['due'] ) ),
+            ];
+        }
+
+        return $pipeline;
+    }
+
     public function run_sweep( bool $dry_run = false ): array {
         $result = [
             'sent'    => [],

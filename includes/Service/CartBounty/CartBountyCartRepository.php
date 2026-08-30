@@ -99,6 +99,58 @@ class CartBountyCartRepository {
         return $rows;
     }
 
+    /**
+     * Live view of abandoned carts, newest first — for the admin pipeline display.
+     *
+     * @return array<int, array<string,mixed>>
+     */
+    public function get_recent_abandoned_carts( int $limit = 50 ): array {
+        $limit = max( 1, min( 200, $limit ) );
+
+        if ( ! $this->table_exists() ) {
+            return [];
+        }
+
+        $table = $this->get_table_name();
+
+        $rows = $this->db->get_results(
+            $this->db->prepare(
+                "SELECT * FROM `{$table}`
+                WHERE type = 0
+                  AND phone != ''
+                  AND cart_contents != ''
+                  AND wp_unsubscribed != 1
+                  AND wp_complete != 1
+                ORDER BY time DESC
+                LIMIT %d",
+                $limit
+            ),
+            'ARRAY_A'
+        );
+
+        return is_array( $rows ) ? $rows : [];
+    }
+
+    /**
+     * Whether a cart row has crossed the due cutoff for the given step.
+     * Step 1 measures from the abandonment time; later steps from wp_last_sent.
+     */
+    public function is_cart_due_for_step( array $cart, int $admin_step ): bool {
+        if ( ! $this->table_exists() ) {
+            return false;
+        }
+
+        $admin_step  = $this->normalize_admin_step( $admin_step );
+        $date_column = ( 1 === $admin_step ) ? 'time' : 'wp_last_sent';
+        $cart_time   = trim( (string) ( $cart[ $date_column ] ?? '' ) );
+
+        if ( '' === $cart_time ) {
+            return false;
+        }
+
+        return $cart_time < $this->get_due_cutoff_mysql( $admin_step );
+    }
+
     /** @return array<string,mixed>|null */
     public function get_cart( int $cart_id ): ?array {
         if ( $cart_id <= 0 || ! $this->table_exists() ) {

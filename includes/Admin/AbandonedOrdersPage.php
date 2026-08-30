@@ -58,25 +58,22 @@ class AbandonedOrdersPage {
             $this->handle_post();
         }
 
-        $config             = $this->scanner->get_config();
-        $webhook_config     = get_option( 'bouncer_webhook_config', [] );
-        $webhook_configured = ! empty( $webhook_config['webhook_url'] ) && ! empty( $webhook_config['webhook_secret'] );
-        $next_scheduled     = wp_next_scheduled( AbandonedOrdersScanner::CRON_HOOK );
-        $sweep_result       = $this->state['sweep_result'] ?? null;
-        $test_result        = $this->state['test_result'] ?? null;
-        $pipeline = $this->scanner->get_pipeline( 25 );
+        $config              = $this->scanner->get_config();
+        $cartbounty_pipeline = $this->cartbounty_sender->get_cart_pipeline( 50 );
+        $cartbounty_summary  = [
+            'enabled'   => (bool) $this->settings->get( 'cartbounty_enabled', false ),
+            'available' => $cartbounty_pipeline['available'],
+            'sent_count' => $cartbounty_pipeline['sent_count'],
+        ];
+        $sweep_result        = $this->state['sweep_result'] ?? null;
+        $test_result         = $this->state['test_result'] ?? null;
+        $pipeline            = $this->scanner->get_pipeline( 25 );
 
         $cartbounty_settings = [
             'enabled' => (bool) $this->settings->get( 'cartbounty_enabled', false ),
             'steps'   => (array) $this->settings->get( 'cartbounty_steps', [] ),
         ];
-        global $wpdb;
-        $cartbounty_table_exists = (int) $wpdb->get_var(
-            $wpdb->prepare(
-                'SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = %s',
-                $wpdb->prefix . 'cartbounty'
-            )
-        ) > 0;
+        $cartbounty_table_exists = $cartbounty_pipeline['available'];
 
         $active_tab = $this->state['active_tab']
             ?? ( isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'activity' );

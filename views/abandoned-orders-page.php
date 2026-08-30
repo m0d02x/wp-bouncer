@@ -1,13 +1,15 @@
 <?php
 /**
+ * Abandoned Orders admin page — CartBounty polling is the source of truth.
+ *
  * @var array      $config
- * @var array      $webhook_config
- * @var bool       $webhook_configured
- * @var int|false  $next_scheduled
  * @var array|null $sweep_result
  * @var array|null $test_result
  * @var string     $active_tab
  * @var array      $pipeline
+ * @var array      $cartbounty_pipeline
+ * @var array      $cartbounty_settings
+ * @var bool       $cartbounty_table_exists
  */
 
 use Bouncer\WooCommerce\WhatsApp\Service\AbandonedWebhookDispatcher;
@@ -18,7 +20,7 @@ $statuses = [
     'failed'  => __( 'Failed', 'wc-bouncer-whatsapp' ),
 ];
 
-$is_enabled = ! empty( $config['enabled'] );
+$is_enabled = $cartbounty_pipeline['enabled'];
 ?>
 <div class="bouncer-admin-wrap">
 
@@ -26,10 +28,10 @@ $is_enabled = ! empty( $config['enabled'] );
     <div class="bouncer-page-header">
         <h1 class="bouncer-page-title">
             <?php esc_html_e( 'Abandoned Orders', 'wc-bouncer-whatsapp' ); ?>
-            <?php if ( ! $webhook_configured ) : ?>
+            <?php if ( ! $cartbounty_pipeline['available'] ) : ?>
                 <span class="bouncer-status-badge disconnected">
                     <span class="dashicons dashicons-warning"></span>
-                    <?php esc_html_e( 'Webhook not configured', 'wc-bouncer-whatsapp' ); ?>
+                    <?php esc_html_e( 'CartBounty not detected', 'wc-bouncer-whatsapp' ); ?>
                 </span>
             <?php elseif ( $is_enabled ) : ?>
                 <span class="bouncer-status-badge connected">
@@ -44,7 +46,7 @@ $is_enabled = ! empty( $config['enabled'] );
             <?php endif; ?>
         </h1>
         <p class="bouncer-page-description">
-            <?php esc_html_e( 'Detects orders stuck in pending, on-hold, or failed past a threshold and sends a webhook to Bouncer so workflows can react.', 'wc-bouncer-whatsapp' ); ?>
+            <?php esc_html_e( 'Monitors abandoned carts via CartBounty and sends WhatsApp reminders at the configured steps.', 'wc-bouncer-whatsapp' ); ?>
         </p>
     </div>
 
@@ -55,27 +57,6 @@ $is_enabled = ! empty( $config['enabled'] );
         </div>
     <?php endif; ?>
 
-    <?php if ( ! $webhook_configured ) :
-        $webhook_link = sprintf(
-            '<a href="%s">%s</a>',
-            esc_url( admin_url( 'admin.php?page=' . \Bouncer\WooCommerce\WhatsApp\Admin\GeneralSettingsPage::MENU_SLUG . '#webhooks' ) ),
-            esc_html__( 'Settings → Real-time Events', 'wc-bouncer-whatsapp' )
-        );
-        ?>
-        <div class="bouncer-alert bouncer-alert-warning">
-            <span class="dashicons dashicons-warning"></span>
-            <div class="bouncer-alert-content">
-                <div class="bouncer-alert-title"><?php esc_html_e( 'Webhook credentials missing', 'wc-bouncer-whatsapp' ); ?></div>
-                <?php
-                /* translators: %s: link to webhook settings */
-                printf(
-                    wp_kses( __( 'Set the Bouncer webhook URL and secret in %s before enabling abandoned-order tracking.', 'wc-bouncer-whatsapp' ), [ 'a' => [ 'href' => [] ] ] ),
-                    $webhook_link // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- already escaped.
-                );
-                ?>
-            </div>
-        </div>
-    <?php endif; ?>
 
     <!-- Tabs -->
     <div class="bouncer-tabs">
@@ -279,121 +260,80 @@ $is_enabled = ! empty( $config['enabled'] );
     <!-- Activity Tab -->
     <div id="activity" class="bouncer-tab-content <?php echo 'activity' === $active_tab ? 'active' : ''; ?>">
 
-        <?php
-        $rows = [];
-        foreach ( $pipeline as $bucket ) {
-            foreach ( $bucket['orders'] as $row ) {
-                $row['status_label'] = $bucket['label'];
-                $row['tracked']      = $bucket['tracked'];
-                $row['threshold']    = $bucket['threshold'];
-                $rows[]              = $row;
-            }
-        }
-        usort( $rows, static function ( $a, $b ) {
-            return ( $b['age_minutes'] ?? 0 ) <=> ( $a['age_minutes'] ?? 0 );
-        } );
-        ?>
+        <?php $cb_carts = $cartbounty_pipeline['carts']; ?>
         <div class="bouncer-card">
             <div class="bouncer-card-header">
                 <h3 class="bouncer-card-title">
                     <span class="dashicons dashicons-cart"></span>
-                    <?php esc_html_e( 'Live Pipeline', 'wc-bouncer-whatsapp' ); ?>
+                    <?php esc_html_e( 'Live Carts', 'wc-bouncer-whatsapp' ); ?>
                 </h3>
                 <span class="bouncer-form-description" style="margin: 0;">
                     <?php
                     printf(
-                        /* translators: %d: number of orders shown */
-                        esc_html( _n( '%d order', '%d orders', count( $rows ), 'wc-bouncer-whatsapp' ) ),
-                        count( $rows )
+                        /* translators: %d: number of carts shown */
+                        esc_html( _n( '%d abandoned cart', '%d abandoned carts', count( $cb_carts ), 'wc-bouncer-whatsapp' ) ),
+                        count( $cb_carts )
                     );
                     ?>
                 </span>
             </div>
-            <?php if ( empty( $rows ) ) : ?>
+            <?php if ( ! $cartbounty_pipeline['available'] ) : ?>
+                <div class="bouncer-card-body">
+                    <div class="bouncer-empty-state">
+                        <span class="dashicons dashicons-warning"></span>
+                        <p><?php esc_html_e( 'CartBounty table not found. Install and activate the CartBounty plugin.', 'wc-bouncer-whatsapp' ); ?></p>
+                    </div>
+                </div>
+            <?php elseif ( empty( $cb_carts ) ) : ?>
                 <div class="bouncer-card-body">
                     <div class="bouncer-empty-state">
                         <span class="dashicons dashicons-cart"></span>
-                        <p><?php esc_html_e( 'No orders in tracked statuses right now.', 'wc-bouncer-whatsapp' ); ?></p>
+                        <p><?php esc_html_e( 'No abandoned carts right now.', 'wc-bouncer-whatsapp' ); ?></p>
                     </div>
                 </div>
             <?php else : ?>
                 <table class="bouncer-table">
                     <thead>
                         <tr>
-                            <th style="width: 80px;"><?php esc_html_e( 'Order', 'wc-bouncer-whatsapp' ); ?></th>
+                            <th style="width: 70px;"><?php esc_html_e( 'Cart', 'wc-bouncer-whatsapp' ); ?></th>
                             <th><?php esc_html_e( 'Customer', 'wc-bouncer-whatsapp' ); ?></th>
-                            <th style="width: 140px;"><?php esc_html_e( 'Status', 'wc-bouncer-whatsapp' ); ?></th>
+                            <th><?php esc_html_e( 'Phone', 'wc-bouncer-whatsapp' ); ?></th>
                             <th style="width: 110px;"><?php esc_html_e( 'Total', 'wc-bouncer-whatsapp' ); ?></th>
-                            <th style="width: 110px;"><?php esc_html_e( 'Age', 'wc-bouncer-whatsapp' ); ?></th>
-                            <th style="width: 170px;"><?php esc_html_e( 'State', 'wc-bouncer-whatsapp' ); ?></th>
+                            <th style="width: 110px;"><?php esc_html_e( 'Abandoned', 'wc-bouncer-whatsapp' ); ?></th>
+                            <th style="width: 170px;"><?php esc_html_e( 'Steps', 'wc-bouncer-whatsapp' ); ?></th>
                         </tr>
                     </thead>
                     <tbody>
-                        <?php foreach ( $rows as $row ) :
-                            switch ( $row['state'] ) {
-                                case 'notified':
-                                    $badge_class = 'connected';
-                                    $badge_label = __( 'Notified', 'wc-bouncer-whatsapp' );
-                                    break;
-                                case 'due':
-                                    $badge_class = 'unknown';
-                                    $badge_label = __( 'Due next check', 'wc-bouncer-whatsapp' );
-                                    break;
-                                case 'waiting':
-                                    $badge_class = 'unknown';
-                                    $badge_label = __( 'Below threshold', 'wc-bouncer-whatsapp' );
-                                    break;
-                                default:
-                                    $badge_class = 'unknown';
-                                    $badge_label = __( 'Untracked', 'wc-bouncer-whatsapp' );
-                                    break;
-                            }
-
-                            $status_caption = $row['tracked']
-                                ? sprintf(
-                                    /* translators: %d: threshold minutes */
-                                    _n( '%d min threshold', '%d min threshold', (int) $row['threshold'], 'wc-bouncer-whatsapp' ),
-                                    (int) $row['threshold']
-                                )
-                                : __( 'Not tracked', 'wc-bouncer-whatsapp' );
-                            ?>
+                        <?php foreach ( $cb_carts as $cb_cart ) : ?>
                             <tr>
                                 <td>
-                                    <a href="<?php echo esc_url( admin_url( 'post.php?post=' . $row['id'] . '&action=edit' ) ); ?>">
-                                        #<?php echo esc_html( $row['number'] ); ?>
-                                    </a>
+                                    <strong>#<?php echo esc_html( (string) $cb_cart['id'] ); ?></strong>
                                 </td>
                                 <td>
-                                    <div style="font-weight: 500; color: #111827;"><?php echo esc_html( $row['customer'] ); ?></div>
-                                    <?php if ( '' !== $row['phone'] ) : ?>
-                                        <div style="font-size: 11px; color: #6b7280;"><?php echo esc_html( $row['phone'] ); ?></div>
-                                    <?php endif; ?>
+                                    <div style="font-weight: 500; color: #111827;"><?php echo esc_html( $cb_cart['name'] !== '' ? $cb_cart['name'] : '—' ); ?></div>
                                 </td>
+                                <td><?php echo esc_html( $cb_cart['phone'] !== '' ? $cb_cart['phone'] : '—' ); ?></td>
+                                <td><?php echo esc_html( $cb_cart['total'] . ' ' . $cb_cart['currency'] ); ?></td>
+                                <td><?php echo esc_html( $cb_cart['abandoned_time'] ); ?></td>
                                 <td>
-                                    <div style="font-weight: 500; color: #111827;"><?php echo esc_html( $row['status_label'] ); ?></div>
-                                    <div style="font-size: 11px; color: #6b7280;"><?php echo esc_html( $status_caption ); ?></div>
-                                </td>
-                                <td><?php echo esc_html( $row['total'] ); ?></td>
-                                <td>
-                                    <?php
-                                    printf(
-                                        /* translators: %d: minutes since order was last modified */
-                                        esc_html( _n( '%d min', '%d min', $row['age_minutes'], 'wc-bouncer-whatsapp' ) ),
-                                        (int) $row['age_minutes']
-                                    );
-                                    ?>
-                                    <div style="font-size: 11px; color: #6b7280;">
-                                        <?php echo esc_html( $row['date_modified'] ); ?>
-                                    </div>
-                                </td>
-                                <td>
-                                    <span class="bouncer-status-badge <?php echo esc_attr( $badge_class ); ?>" style="font-size: 11px;">
-                                        <?php echo esc_html( $badge_label ); ?>
-                                    </span>
-                                    <?php if ( 'notified' === $row['state'] && '' !== $row['notified_at'] ) : ?>
-                                        <div style="font-size: 11px; color: #6b7280; margin-top: 2px;">
-                                            <?php echo esc_html( $row['notified_at'] ); ?>
-                                        </div>
+                                    <?php foreach ( $cb_cart['steps'] as $cb_step ) : ?>
+                                        <span class="bouncer-status-badge <?php echo $cb_step['was_sent'] ? 'connected' : ( $cb_step['due'] ? 'unknown' : '' ); ?>" style="font-size: 11px; margin-right: 4px;<?php echo ! $cb_step['was_sent'] && ! $cb_step['due'] ? ' background:#f3f4f6; color:#6b7280;' : ''; ?>">
+                                            <?php
+                                            printf(
+                                                /* translators: %d: step number */
+                                                esc_html__( 'Step %d', 'wc-bouncer-whatsapp' ),
+                                                (int) $cb_step['step']
+                                            );
+                                            echo $cb_step['was_sent']
+                                                ? ' — ' . esc_html__( 'Sent', 'wc-bouncer-whatsapp' )
+                                                : ( $cb_step['due'] ? ' — ' . esc_html__( 'Due', 'wc-bouncer-whatsapp' ) : '' );
+                                            ?>
+                                        </span>
+                                    <?php endforeach; ?>
+                                    <?php if ( $cartbounty_pipeline['enabled'] && $cb_cart['due_any'] ) : ?>
+                                        <span class="bouncer-status-badge connected" style="font-size: 11px;">
+                                            <?php esc_html_e( 'Sends next check', 'wc-bouncer-whatsapp' ); ?>
+                                        </span>
                                     <?php endif; ?>
                                 </td>
                             </tr>
@@ -407,12 +347,12 @@ $is_enabled = ! empty( $config['enabled'] );
             <?php
             $logs_link = sprintf(
                 '<a href="%s">%s</a>',
-                esc_url( add_query_arg( 'type', 'webhook', admin_url( 'admin.php?page=wc-bouncer-whatsapp-logs' ) ) ),
-                esc_html__( 'Logs → Webhooks', 'wc-bouncer-whatsapp' )
+                esc_url( add_query_arg( 'type', 'message', admin_url( 'admin.php?page=wc-bouncer-whatsapp-logs' ) ) ),
+                esc_html__( 'Logs → Messages', 'wc-bouncer-whatsapp' )
             );
             /* translators: %s: link to the filtered logs page */
             printf(
-                wp_kses( __( 'Webhook delivery history is available in %s.', 'wc-bouncer-whatsapp' ), [ 'a' => [ 'href' => [] ] ] ),
+                wp_kses( __( 'WhatsApp delivery history is available in %s.', 'wc-bouncer-whatsapp' ), [ 'a' => [ 'href' => [] ] ] ),
                 $logs_link // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- already escaped.
             );
             ?>
@@ -454,7 +394,7 @@ $is_enabled = ! empty( $config['enabled'] );
                     </form>
                 </div>
 
-                <?php if ( $sweep_result ) :
+                <?php if ( $sweep_result && ! $cartbounty_pipeline['available'] ) :
                     $result = $sweep_result['result'];
                     $dry    = ! empty( $sweep_result['dry_run'] );
                     ?>
@@ -508,6 +448,7 @@ $is_enabled = ! empty( $config['enabled'] );
                         <?php endif; ?>
                     </div>
 
+                    <?php endif; ?>
                     <?php
                     $cb_result   = $sweep_result['cartbounty_result'] ?? null;
                     $cb_preview  = $sweep_result['cartbounty_preview'] ?? [];
@@ -589,7 +530,6 @@ $is_enabled = ! empty( $config['enabled'] );
                             </div>
                         <?php endif; ?>
                     <?php endif; ?>
-                <?php endif; ?>
             </div>
         </div>
     </div>
