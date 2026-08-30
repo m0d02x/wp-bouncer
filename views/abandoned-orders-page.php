@@ -103,6 +103,7 @@ $is_enabled = ! empty( $config['enabled'] );
             <?php wp_nonce_field( 'wc_bouncer_abandoned_save' ); ?>
             <input type="hidden" name="wc_bouncer_abandoned_action" value="save" />
 
+            <?php if ( false ) : /* Detection disabled: CartBounty polling is the source of truth. */ ?>
             <div class="bouncer-card">
                 <div class="bouncer-card-header">
                     <h3 class="bouncer-card-title">
@@ -209,17 +210,17 @@ $is_enabled = ! empty( $config['enabled'] );
                     </div>
                 </div>
             </div>
-
-            <div class="bouncer-card">
-                <div class="bouncer-card-header">
-                    <h3 class="bouncer-card-title">
-                        <span class="dashicons dashicons-cart"></span>
-                        <?php esc_html_e( 'CartBounty Polling', 'wc-bouncer-whatsapp' ); ?>
-                    </h3>
-                </div>
+            <?php endif; ?>
+             <div class="bouncer-card">
+                 <div class="bouncer-card-header">
+                     <h3 class="bouncer-card-title">
+                         <span class="dashicons dashicons-cart"></span>
+                         <?php esc_html_e( 'CartBounty Polling', 'wc-bouncer-whatsapp' ); ?>
+                     </h3>
+                 </div>
                 <div class="bouncer-card-body">
                     <p class="bouncer-form-description" style="margin: 0 0 16px 0;">
-                        <?php esc_html_e( 'These controls share the same cron schedule as the abandoned orders detection above (Check frequency). CartBounty carts are polled at that interval.', 'wc-bouncer-whatsapp' ); ?>
+                        <?php esc_html_e( 'CartBounty carts are polled on the configured schedule. Selected steps trigger a WhatsApp message alongside CartBounty emails.', 'wc-bouncer-whatsapp' ); ?>
                     </p>
 
                     <div class="bouncer-form-group">

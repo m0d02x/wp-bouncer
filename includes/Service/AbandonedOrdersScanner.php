@@ -33,9 +33,12 @@ class AbandonedOrdersScanner {
 
     public function register(): void {
         add_filter( 'cron_schedules', [ $this, 'add_cron_schedules' ] );
-        add_action( self::CRON_HOOK, [ $this, 'run_sweep' ] );
+        // Order-based detection disabled: CartBounty polling is the source of
+        // truth. The CRON_HOOK schedule is still registered/scheduled below so
+        // CartBountySender (attached at priority 20) keeps running.
+        // add_action( self::CRON_HOOK, [ $this, 'run_sweep' ] );
         add_action( 'init', [ $this, 'ensure_schedule' ] );
-        add_action( 'woocommerce_order_status_changed', [ $this, 'reset_meta_on_status_change' ], 10, 4 );
+        // add_action( 'woocommerce_order_status_changed', [ $this, 'reset_meta_on_status_change' ], 10, 4 );
     }
 
     public function add_cron_schedules( $schedules ) {
