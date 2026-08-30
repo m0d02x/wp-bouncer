@@ -543,6 +543,7 @@ class GeneralSettingsPage {
         $current['instance_id']      = $instance_id;
         $current['instance_type']    = $instance_type;
         $current['log_retention']    = $log_retention;
+        $current['post_send_conversation_state'] = sanitize_key( wp_unslash( $_POST['post_send_conversation_state'] ?? '' ) );
 
         $this->settings->update( $current );
 

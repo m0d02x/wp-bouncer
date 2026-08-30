@@ -119,6 +119,51 @@ class ApiClient {
     }
 
     /**
+     * Update the conversation state for a phone number (bot-to-human handover).
+     */
+    public function set_conversation_state( string $phone_number, string $state, ?string $instance = null ): array {
+        $endpoint = $this->base_url . '/conversations/state';
+
+        $payload = [
+            'phoneNumber' => $phone_number,
+            'state'       => $state,
+        ];
+
+        if ( ! empty( $instance ) ) {
+            $payload['instanceId'] = $instance;
+        }
+
+        $response = wp_remote_post(
+            $endpoint,
+            [
+                'headers' => $this->build_headers(),
+                'body'    => wp_json_encode( $payload ),
+                'timeout' => 15,
+            ]
+        );
+
+        if ( is_wp_error( $response ) ) {
+            return [
+                'success'        => false,
+                'response_code'  => 0,
+                'response_body'  => $response->get_error_message(),
+                'raw'            => $response,
+            ];
+        }
+
+        $code = wp_remote_retrieve_response_code( $response );
+        $body = wp_remote_retrieve_body( $response );
+
+        return [
+            'success'        => $code >= 200 && $code < 300,
+            'response_code'  => $code,
+            'response_body'  => $body,
+            'raw'            => $response,
+        ];
+    }
+
+
+    /**
      * Fetch all instances for the authenticated organization.
      */
     public function get_instances( ?string $api_key = null ): array {

@@ -96,8 +96,26 @@ class MessageSender {
 
         if ( $response['success'] ) {
             $order->add_order_note( sprintf( /* translators: %s: phone number */ __( 'Bouncer WhatsApp message sent to %s.', 'wc-bouncer-whatsapp' ), $phone ) );
+            $this->maybe_set_conversation_state( $phone, $instance );
         } else {
             $order->add_order_note( sprintf( /* translators: 1: phone, 2: response code */ __( 'Bouncer WhatsApp message failed to %1$s (HTTP %2$s).', 'wc-bouncer-whatsapp' ), $phone, $response_code ?: 'n/a' ) );
+        }
+    }
+
+    /**
+     * Optionally move the conversation out of bot handling after a notification send.
+     */
+    private function maybe_set_conversation_state( string $phone, string $instance ): void {
+        $state = (string) $this->settings->get( 'post_send_conversation_state', '' );
+
+        if ( '' === $state ) {
+            return;
+        }
+
+        $response = $this->api_client->set_conversation_state( $phone, $state, $instance );
+
+        if ( ! $response['success'] ) {
+            $this->logger->record( 0, $phone, sprintf( 'Conversation state update to "%s" failed.', $state ), 'failed', (int) ( $response['response_code'] ?? 0 ), (string) ( $response['response_body'] ?? '' ) );
         }
     }
 
@@ -168,6 +186,7 @@ class MessageSender {
 
         if ( $response['success'] ) {
             $order->add_order_note( sprintf( /* translators: 1: template name, 2: phone number */ __( 'Bouncer WhatsApp template "%1$s" sent to %2$s.', 'wc-bouncer-whatsapp' ), $template_name, $phone ) );
+            $this->maybe_set_conversation_state( $phone, $instance );
         } else {
             $order->add_order_note( sprintf( /* translators: 1: template name, 2: phone, 3: response code */ __( 'Bouncer WhatsApp template "%1$s" failed to %2$s (HTTP %3$s).', 'wc-bouncer-whatsapp' ), $template_name, $phone, $response_code ?: 'n/a' ) );
         }

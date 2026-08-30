@@ -254,7 +254,30 @@ class CartBountySender {
 
         $this->logger->record( 0, $phone, $log_message, $status, $response_code, $response_body );
 
+        if ( ! empty( $response['success'] ) ) {
+            $this->apply_post_send_state( $phone, $instance );
+        }
+
         return $response;
+    }
+
+    /**
+     * Optionally move the conversation out of bot handling after a cart notification send.
+     */
+    private function apply_post_send_state( string $phone, string $instance ): void {
+        $state = (string) $this->settings->get( 'post_send_conversation_state', '' );
+
+        if ( '' === $state ) {
+            return;
+        }
+
+        $response = $this->api_client->set_conversation_state( $phone, $state, $instance );
+
+        if ( ! empty( $response['success'] ) ) {
+            return;
+        }
+
+        $this->logger->record( 0, $phone, sprintf( 'Conversation state update to "%s" failed.', $state ), 'failed', (int) ( $response['response_code'] ?? 0 ), (string) ( $response['response_body'] ?? '' ) );
     }
 
     private function send_cloud_template( array $cart, int $step ): array {
@@ -296,7 +319,6 @@ class CartBountySender {
         if ( '' === trim( $language ) ) {
             $language = 'en';
         }
-
         $response = $this->api_client->send_cloud_template( $phone, (string) $template_name, $variables, $instance, $language );
 
         $status        = ! empty( $response['success'] ) ? 'success' : 'failed';
@@ -305,6 +327,10 @@ class CartBountySender {
         $log_message   = sprintf( '[CartBounty cart #%d step %d] Template: %s', (int) ( $cart['id'] ?? 0 ), $step, $template_name );
 
         $this->logger->record( 0, $phone, $log_message, $status, $response_code, $response_body );
+
+        if ( ! empty( $response['success'] ) ) {
+            $this->apply_post_send_state( $phone, $instance );
+        }
 
         return $response;
     }

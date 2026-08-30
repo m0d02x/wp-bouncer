@@ -42,6 +42,7 @@ class Settings {
             'message_template'      => __( 'Hello {name}, your order {order_number} is now {status}. Total: {amount}.', 'wc-bouncer-whatsapp' ),
             'trigger_statuses'      => [],
             'log_retention'         => 7,
+            'post_send_conversation_state' => '',
             'meta_keys'             => [],
             'status_templates'      => [],
             'funnelkit_enabled'     => false,
@@ -76,6 +77,8 @@ class Settings {
         $data['message_template'] = wp_kses_post( $data['message_template'] );
         $data['log_retention']    = max( 1, absint( $data['log_retention'] ) );
         $data['funnelkit_enabled'] = ! empty( $data['funnelkit_enabled'] );
+        $conversation_state = sanitize_key( $data['post_send_conversation_state'] ?? '' );
+        $data['post_send_conversation_state'] = in_array( $conversation_state, [ '', 'closed' ], true ) ? $conversation_state : '';
 
         $statuses = $values['trigger_statuses'] ?? [];
         $statuses = is_array( $statuses ) ? array_map( 'sanitize_key', $statuses ) : [];

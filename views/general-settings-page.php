@@ -100,15 +100,20 @@ $has_instance = ! empty( $settings['instance_id'] );
                                 <?php esc_html_e( 'API Key', 'wc-bouncer-whatsapp' ); ?>
                                 <span class="required">*</span>
                             </label>
-                            <input
-                                type="password"
-                                name="api_key"
-                                id="api_key"
-                                class="bouncer-form-input"
-                                value="<?php echo esc_attr( $settings['api_key'] ); ?>"
-                                autocomplete="off"
-                                placeholder="bnc_live_sk_..."
-                            />
+                            <div class="bouncer-password-wrap">
+                                <input
+                                    type="password"
+                                    name="api_key"
+                                    id="api_key"
+                                    class="bouncer-form-input"
+                                    value="<?php echo esc_attr( $settings['api_key'] ); ?>"
+                                    autocomplete="off"
+                                    placeholder="bnc_live_sk_..."
+                                />
+                                <button type="button" id="toggle_api_key" class="bouncer-toggle-key" aria-pressed="false" aria-label="<?php esc_attr_e( 'Show API key', 'wc-bouncer-whatsapp' ); ?>">
+                                    <span class="dashicons dashicons-visibility"></span>
+                                </button>
+                            </div>
                             <p class="bouncer-form-description">
                                 <?php esc_html_e( 'Your Bouncer API key from the dashboard.', 'wc-bouncer-whatsapp' ); ?>
                             </p>
@@ -170,6 +175,20 @@ $has_instance = ! empty( $settings['instance_id'] );
                             </div>
                             <span id="instance_type_badge" class="bouncer-type-badge"></span>
                         </div>
+                    </div>
+                    <div class="bouncer-form-group">
+                        <label class="bouncer-form-label" for="post_send_conversation_state">
+                            <?php esc_html_e( 'After Notification', 'wc-bouncer-whatsapp' ); ?>
+                        </label>
+                        <select name="post_send_conversation_state" id="post_send_conversation_state" class="bouncer-form-select">
+                            <option value=""><?php esc_html_e( 'Leave conversation as-is (bot stays active)', 'wc-bouncer-whatsapp' ); ?></option>
+                            <option value="closed" <?php selected( $settings['post_send_conversation_state'] ?? '', 'closed' ); ?>>
+                                <?php esc_html_e( 'Close conversation (bot never auto-replies)', 'wc-bouncer-whatsapp' ); ?>
+                            </option>
+                        </select>
+                        <p class="bouncer-form-description">
+                            <?php esc_html_e( 'Applied after a successful order notification. Replies to that message go to your team inbox instead of the bot.', 'wc-bouncer-whatsapp' ); ?>
+                        </p>
                     </div>
                 </div>
             </div>
@@ -1275,11 +1294,23 @@ $has_instance = ! empty( $settings['instance_id'] );
                 </div>
             </div>
         <?php endif; ?>
+
     </div>
 </div>
 
 <script>
 (function($) {
+    // API key visibility toggle
+    $('#toggle_api_key').on('click', function() {
+        var $input = $('#api_key');
+        var show = $input.attr('type') === 'password';
+        $input.attr('type', show ? 'text' : 'password');
+        $(this).attr('aria-pressed', String(show))
+            .attr('aria-label', show ? '<?php echo esc_js( __( 'Hide API key', 'wc-bouncer-whatsapp' ) ); ?>' : '<?php echo esc_js( __( 'Show API key', 'wc-bouncer-whatsapp' ) ); ?>')
+            .find('.dashicons')
+            .toggleClass('dashicons-visibility dashicons-hidden');
+    });
+
     // Webhook auto-configure
     $('#bouncer-auto-configure').on('click', function() {
         var $btn = $(this);
