@@ -63,6 +63,8 @@ class GeneralSettingsPage {
         }
 
         $api_key = sanitize_text_field( wp_unslash( $_POST['api_key'] ?? '' ) );
+        $trigger = sanitize_key( wp_unslash( $_POST['trigger'] ?? 'automatic' ) );
+        $trigger = in_array( $trigger, [ 'automatic', 'manual' ], true ) ? $trigger : 'automatic';
 
         if ( '' === $api_key ) {
             wp_send_json_error( [ 'message' => __( 'API key is required.', 'wc-bouncer-whatsapp' ) ] );
@@ -71,10 +73,23 @@ class GeneralSettingsPage {
         $response = $this->api_client->get_instances( $api_key );
 
         if ( ! $response['success'] ) {
+            $body = $this->sanitize_diagnostic_body( (string) $response['response_body'], $api_key );
+            $this->logger->record(
+                0,
+                '',
+                sprintf( '[SYSTEM fetch_instances] %s fetch failed after %d ms', $trigger, (int) ( $response['duration_ms'] ?? 0 ) ),
+                'failed',
+                (int) $response['response_code'],
+                $body
+            );
+
             wp_send_json_error( [
-                'message' => __( 'Failed to fetch instances.', 'wc-bouncer-whatsapp' ),
-                'code'    => $response['response_code'],
-                'body'    => $response['response_body'],
+                'message'      => __( 'Failed to fetch instances.', 'wc-bouncer-whatsapp' ),
+                'code'         => (int) $response['response_code'],
+                'body'         => $body,
+                'error_code'   => sanitize_key( (string) ( $response['error_code'] ?? '' ) ),
+                'json_error'   => sanitize_text_field( (string) ( $response['json_error'] ?? '' ) ),
+                'duration_ms'  => (int) ( $response['duration_ms'] ?? 0 ),
             ] );
         }
 
@@ -98,6 +113,21 @@ class GeneralSettingsPage {
         }
 
         wp_send_json_success( [ 'instances' => $instances ] );
+    }
+
+    private function sanitize_diagnostic_body( string $body, string $api_key ): string {
+        if ( '' !== $api_key ) {
+            $body = str_replace( $api_key, '[REDACTED]', $body );
+        }
+
+        $body = preg_replace( '/bnc_(?:live|test)_sk_[A-Za-z0-9._-]+/i', '[REDACTED]', $body ) ?? $body;
+        $body = preg_replace( '/Bearer\s+[A-Za-z0-9._~+\/-]+=*/i', 'Bearer [REDACTED]', $body ) ?? $body;
+
+        if ( strlen( $body ) > 8192 ) {
+            $body = substr( $body, 0, 8177 ) . '...[truncated]';
+        }
+
+        return $body;
     }
 
     public function ajax_fetch_templates(): void {
