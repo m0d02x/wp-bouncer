@@ -185,8 +185,8 @@ $has_instance = ! empty( $settings['instance_id'] );
                             <?php esc_html_e( 'After Notification', 'wc-bouncer-whatsapp' ); ?>
                         </label>
                         <select name="post_send_conversation_state" id="post_send_conversation_state" class="bouncer-form-select">
-                            <option value=""><?php esc_html_e( 'Leave conversation as-is (bot stays active)', 'wc-bouncer-whatsapp' ); ?></option>
-                            <option value="closed" <?php selected( $settings['post_send_conversation_state'] ?? '', 'closed' ); ?>>
+                            <option value="" <?php selected( $settings['post_send_conversation_state'] ?? 'closed', '' ); ?>>
+                            <option value="closed" <?php selected( $settings['post_send_conversation_state'] ?? 'closed', 'closed' ); ?>>
                                 <?php esc_html_e( 'Close conversation (bot never auto-replies)', 'wc-bouncer-whatsapp' ); ?>
                             </option>
                         </select>

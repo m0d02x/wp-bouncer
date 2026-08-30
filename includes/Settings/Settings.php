@@ -42,7 +42,7 @@ class Settings {
             'message_template'      => __( 'Hello {name}, your order {order_number} is now {status}. Total: {amount}.', 'wc-bouncer-whatsapp' ),
             'trigger_statuses'      => [],
             'log_retention'         => 7,
-            'post_send_conversation_state' => '',
+            'post_send_conversation_state' => 'closed',
             'meta_keys'             => [],
             'status_templates'      => [],
             'funnelkit_enabled'     => false,
