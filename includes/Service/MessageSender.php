@@ -175,7 +175,21 @@ class MessageSender {
             return;
         }
 
-        $response = $this->api_client->send_cloud_template( $phone, $template_name, $variables, $instance, $language );
+        $header_media_url = TemplateMedia::resolve(
+            (string) ( $cloud_config['template_media'][ $template_name ] ?? '' ),
+            function ( string $placeholder ) use ( $order ): string {
+                return $this->resolver->resolve_placeholder( $placeholder, $order );
+            }
+        );
+
+        $button_variables = TemplateButtons::resolve(
+            (array) ( $cloud_config['template_buttons'][ $template_name ] ?? [] ),
+            function ( string $placeholder ) use ( $order ): string {
+                return $this->resolver->resolve_placeholder( $placeholder, $order );
+            }
+        );
+
+        $response = $this->api_client->send_cloud_template( $phone, $template_name, $variables, $instance, $language, $header_media_url, $button_variables );
 
         $status        = $response['success'] ? 'success' : 'failed';
         $response_code = (int) ( $response['response_code'] ?? 0 );

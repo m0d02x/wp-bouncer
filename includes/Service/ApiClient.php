@@ -73,7 +73,7 @@ class ApiClient {
     /**
      * Send WhatsApp Cloud API template message.
      */
-    public function send_cloud_template( string $phone_number, string $template_name, array $variables = [], ?string $instance = null, string $language = 'en' ): array {
+    public function send_cloud_template( string $phone_number, string $template_name, array $variables = [], ?string $instance = null, string $language = 'en', ?string $header_media_url = null, array $button_variables = [] ): array {
         $endpoint = $this->base_url . '/cloud/sendTemplate';
 
         $payload = [
@@ -85,6 +85,14 @@ class ApiClient {
 
         if ( ! empty( $instance ) ) {
             $payload['instanceId'] = $instance;
+        }
+
+        if ( ! empty( $header_media_url ) ) {
+            $payload['headerMediaUrl'] = $header_media_url;
+        }
+
+        if ( ! empty( $button_variables ) ) {
+            $payload['buttonVariables'] = (object) $button_variables;
         }
 
         $headers = $this->build_headers();

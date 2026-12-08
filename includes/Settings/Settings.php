@@ -50,6 +50,8 @@ class Settings {
                 'status_template_map' => [],
                 'template_variables'  => [],
                 'template_languages'  => [],
+                'template_media'      => [],
+                'template_buttons'    => [],
             ],
             'cartbounty_enabled'          => false,
             'cartbounty_steps'            => [],
@@ -107,6 +109,8 @@ class Settings {
             'status_template_map' => [],
             'template_variables'  => [],
             'template_languages'  => [],
+            'template_media'      => [],
+            'template_buttons'    => [],
         ];
 
         if ( isset( $values['cloud_template_config'] ) && is_array( $values['cloud_template_config'] ) ) {
@@ -148,6 +152,42 @@ class Settings {
                     }
 
                     $cloud_config['template_languages'][ $safe_name ] = $safe_language;
+                }
+            }
+
+            // Header media per template: literal http(s) URL or a single {placeholder}
+            if ( isset( $values['cloud_template_config']['template_media'] ) && is_array( $values['cloud_template_config']['template_media'] ) ) {
+                foreach ( $values['cloud_template_config']['template_media'] as $template_name => $media ) {
+                    $safe_name = sanitize_text_field( $template_name );
+                    $media     = is_string( $media ) ? trim( $media ) : '';
+
+                    if ( '' === $safe_name || '' === $media ) {
+                        continue;
+                    }
+
+                    if ( preg_match( '/^\{[^}]+\}$/', $media ) ) {
+                        $cloud_config['template_media'][ $safe_name ] = sanitize_text_field( $media );
+                    } elseif ( preg_match( '#^https?://#i', $media ) ) {
+                        $cloud_config['template_media'][ $safe_name ] = esc_url_raw( $media, [ 'http', 'https' ] );
+                    }
+                }
+            }
+
+            // Dynamic URL button mappings: template => [ zero-based button index => placeholder ]
+            if ( isset( $values['cloud_template_config']['template_buttons'] ) && is_array( $values['cloud_template_config']['template_buttons'] ) ) {
+                foreach ( $values['cloud_template_config']['template_buttons'] as $template_name => $buttons ) {
+                    $safe_name = sanitize_text_field( $template_name );
+                    if ( '' === $safe_name || ! is_array( $buttons ) ) {
+                        continue;
+                    }
+
+                    foreach ( $buttons as $index => $placeholder ) {
+                        if ( ! is_numeric( $index ) || ! is_string( $placeholder ) || '' === trim( $placeholder ) ) {
+                            continue;
+                        }
+
+                        $cloud_config['template_buttons'][ $safe_name ][ absint( $index ) ] = sanitize_text_field( $placeholder );
+                    }
                 }
             }
         }

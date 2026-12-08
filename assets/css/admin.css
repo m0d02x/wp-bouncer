@@ -919,6 +919,21 @@
     max-width: 300px;
 }
 
+.bouncer-media-field {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.bouncer-media-field .bouncer-form-input {
+    flex: 1;
+    max-width: 360px;
+}
+
+.bouncer-media-field .dashicons {
+    margin-top: 2px;
+}
+
 /* Available Templates List */
 .bouncer-available-templates {
     background: #f9fafb;

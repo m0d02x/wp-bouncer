@@ -7,6 +7,8 @@ use Bouncer\WooCommerce\WhatsApp\Service\ApiClient;
 use Bouncer\WooCommerce\WhatsApp\Service\LoggerInterface;
 use Bouncer\WooCommerce\WhatsApp\Service\MetaKeyDiscovery;
 use Bouncer\WooCommerce\WhatsApp\Service\PlaceholderResolver;
+use Bouncer\WooCommerce\WhatsApp\Service\TemplateButtons;
+use Bouncer\WooCommerce\WhatsApp\Service\TemplateMedia;
 use Bouncer\WooCommerce\WhatsApp\Settings\Settings;
 use WC_Order;
 
@@ -53,6 +55,9 @@ class GeneralSettingsPage {
             [],
             WC_BOUNCER_WHATSAPP_VERSION
         );
+
+        // Media picker for template header media.
+        wp_enqueue_media();
     }
 
     public function ajax_fetch_instances(): void {
@@ -453,6 +458,14 @@ class GeneralSettingsPage {
             $current_cloud_config['template_variables'] = $posted_cloud_config['template_variables'];
         }
 
+        if ( isset( $posted_cloud_config['template_media'] ) ) {
+            $current_cloud_config['template_media'] = $posted_cloud_config['template_media'];
+        }
+
+        if ( isset( $posted_cloud_config['template_buttons'] ) ) {
+            $current_cloud_config['template_buttons'] = $posted_cloud_config['template_buttons'];
+        }
+
         $current['cloud_template_config'] = $current_cloud_config;
 
         $this->settings->update( $current );
@@ -647,7 +660,21 @@ class GeneralSettingsPage {
                 }
             }
 
-            $response = $this->api_client->send_cloud_template( $phone, $template_name, $variables, $instance, $template_language );
+            $header_media_url = TemplateMedia::resolve(
+                (string) ( $cloud_config['template_media'][ $template_name ] ?? '' ),
+                function ( string $placeholder ) use ( $order ): string {
+                    return $this->resolver->resolve_placeholder( $placeholder, $order );
+                }
+            );
+
+            $button_variables = TemplateButtons::resolve(
+                (array) ( $cloud_config['template_buttons'][ $template_name ] ?? [] ),
+                function ( string $placeholder ) use ( $order ): string {
+                    return $this->resolver->resolve_placeholder( $placeholder, $order );
+                }
+            );
+
+            $response = $this->api_client->send_cloud_template( $phone, $template_name, $variables, $instance, $template_language, $header_media_url, $button_variables );
 
             // Log test message
             $status        = $response['success'] ? 'success' : 'failed';

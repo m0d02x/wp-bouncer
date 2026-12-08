@@ -5,6 +5,8 @@ namespace Bouncer\WooCommerce\WhatsApp\Service\CartBounty;
 use Bouncer\WooCommerce\WhatsApp\Service\AbandonedOrdersScanner;
 use Bouncer\WooCommerce\WhatsApp\Service\ApiClient;
 use Bouncer\WooCommerce\WhatsApp\Service\LoggerInterface;
+use Bouncer\WooCommerce\WhatsApp\Service\TemplateButtons;
+use Bouncer\WooCommerce\WhatsApp\Service\TemplateMedia;
 use Bouncer\WooCommerce\WhatsApp\Settings\Settings;
 
 class CartBountySender {
@@ -382,7 +384,21 @@ class CartBountySender {
         if ( '' === trim( $language ) ) {
             $language = 'en';
         }
-        $response = $this->api_client->send_cloud_template( $phone, (string) $template_name, $variables, $instance, $language );
+        $header_media_url = TemplateMedia::resolve(
+            (string) ( $shared_config['template_media'][ $template_name ] ?? '' ),
+            function ( string $placeholder ) use ( $cart ): string {
+                return $this->resolver->resolve_placeholder( $placeholder, $cart );
+            }
+        );
+
+        $button_variables = TemplateButtons::resolve(
+            (array) ( $shared_config['template_buttons'][ $template_name ] ?? [] ),
+            function ( string $placeholder ) use ( $cart ): string {
+                return $this->resolver->resolve_placeholder( $placeholder, $cart );
+            }
+        );
+
+        $response = $this->api_client->send_cloud_template( $phone, (string) $template_name, $variables, $instance, $language, $header_media_url, $button_variables );
 
         $status        = ! empty( $response['success'] ) ? 'success' : 'failed';
         $response_code = (int) ( $response['response_code'] ?? 0 );

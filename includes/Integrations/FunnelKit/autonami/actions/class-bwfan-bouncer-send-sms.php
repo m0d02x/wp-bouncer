@@ -696,12 +696,75 @@ class BWFAN_Bouncer_Send_SMS extends BWFAN_Action {
 			'type'          => 'template', // Ensure type is set for call class
 		);
 
+		$header_media_url = $this->resolve_cloud_header_media_url( $template_name, $cloud_config, $order );
+		if ( '' !== $header_media_url ) {
+			$template_data['header_media_url'] = $header_media_url;
+		}
+
+		$button_variables = $this->resolve_cloud_button_variables( $template_name, $cloud_config, $order );
+		if ( ! empty( $button_variables ) ) {
+			$template_data['button_variables'] = $button_variables;
+		}
+
 		if ( isset( $this->data['country_code'] ) ) {
 			$template_data['country_code'] = $this->data['country_code'];
 		}
 
 		$call_class->set_data( $template_data );
 		return $call_class->process();
+	}
+
+	/**
+	 * Resolve the configured header media for a template to a public http(s) URL.
+	 * The stored value is a literal URL or a single placeholder such as {meta:_invoice_url}.
+	 *
+	 * @param string        $template_name Template name.
+	 * @param array         $cloud_config  Cloud template config from base plugin.
+	 * @param WC_Order|null $order         Order for placeholder resolution.
+	 * @return string URL or '' when none configured/resolved.
+	 */
+	protected function resolve_cloud_header_media_url( $template_name, $cloud_config, $order = null ) {
+		$value = isset( $cloud_config['template_media'][ $template_name ] ) ? trim( (string) $cloud_config['template_media'][ $template_name ] ) : '';
+
+		if ( '' !== $value && preg_match( '/^\{[^}]+\}$/', $value ) ) {
+			$value = $order ? trim( (string) $this->resolve_cloud_placeholder( $value, $order ) ) : '';
+		}
+
+		if ( '' === $value || ! preg_match( '#^https?://#i', $value ) ) {
+			return '';
+		}
+
+		return esc_url_raw( $value, array( 'http', 'https' ) );
+	}
+
+	/**
+	 * Resolve dynamic URL button mappings (zero-based button index => placeholder) to values.
+	 *
+	 * @param string        $template_name Template name.
+	 * @param array         $cloud_config  Cloud template config from base plugin.
+	 * @param WC_Order|null $order         Order for placeholder resolution.
+	 * @return array Button index => resolved value; empty values are omitted.
+	 */
+	protected function resolve_cloud_button_variables( $template_name, $cloud_config, $order = null ) {
+		$mappings = isset( $cloud_config['template_buttons'][ $template_name ] ) && is_array( $cloud_config['template_buttons'][ $template_name ] ) ? $cloud_config['template_buttons'][ $template_name ] : array();
+		$values   = array();
+
+		if ( ! $order ) {
+			return $values;
+		}
+
+		foreach ( $mappings as $index => $placeholder ) {
+			if ( ! is_numeric( $index ) || '' === trim( (string) $placeholder ) ) {
+				continue;
+			}
+
+			$value = trim( (string) $this->resolve_cloud_placeholder( $placeholder, $order ) );
+			if ( '' !== $value && $value !== trim( (string) $placeholder ) ) {
+				$values[ (string) (int) $index ] = $value;
+			}
+		}
+
+		return $values;
 	}
 
 	/**

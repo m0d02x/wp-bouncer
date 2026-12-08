@@ -631,6 +631,18 @@ $has_instance = ! empty( $settings['instance_id'] );
                                     </div>
                                     <div class="bouncer-mapping-content">
                                         <div class="bouncer-template-component-notes" data-template="<?php echo esc_attr( $tpl_name ); ?>"></div>
+                                        <div class="bouncer-variable-row bouncer-template-media-row" data-template="<?php echo esc_attr( $tpl_name ); ?>" <?php echo empty( $cloud_config['template_media'][ $tpl_name ] ) ? 'style="display:none;"' : ''; ?>>
+                                            <span class="bouncer-variable-label"><?php esc_html_e( 'Header', 'wc-bouncer-whatsapp' ); ?></span>
+                                            <div class="bouncer-media-field">
+                                                <input type="text" class="bouncer-form-input" name="cloud_template_config[template_media][<?php echo esc_attr( $tpl_name ); ?>]" value="<?php echo esc_attr( $cloud_config['template_media'][ $tpl_name ] ?? '' ); ?>" placeholder="<?php esc_attr_e( 'https://… or {meta:_invoice_url}', 'wc-bouncer-whatsapp' ); ?>">
+                                                <button type="button" class="bouncer-btn bouncer-btn-secondary bouncer-btn-sm select-template-media-btn"><span class="dashicons dashicons-admin-media"></span> <?php esc_html_e( 'Media Library', 'wc-bouncer-whatsapp' ); ?></button>
+                                            </div>
+                                        </div>
+                                        <div class="bouncer-template-button-rows" data-template="<?php echo esc_attr( $tpl_name ); ?>">
+                                            <?php foreach ( (array) ( $cloud_config['template_buttons'][ $tpl_name ] ?? [] ) as $btn_index => $btn_placeholder ) : ?>
+                                                <input type="hidden" name="cloud_template_config[template_buttons][<?php echo esc_attr( $tpl_name ); ?>][<?php echo esc_attr( $btn_index ); ?>]" value="<?php echo esc_attr( $btn_placeholder ); ?>">
+                                            <?php endforeach; ?>
+                                        </div>
                                     <?php
                                     $placeholder_options = [
                                         '{first_name}' => '{first_name}', '{last_name}' => '{last_name}',
@@ -1930,6 +1942,14 @@ $has_instance = ! empty( $settings['instance_id'] );
         html += '</div>';
         html += '<div class="bouncer-mapping-content">';
         html += '<div class="bouncer-template-component-notes" data-template="' + escapeHtml(templateName) + '"></div>';
+        html += '<div class="bouncer-variable-row bouncer-template-media-row" data-template="' + escapeHtml(templateName) + '" style="display:none;">';
+        html += '<span class="bouncer-variable-label"><?php echo esc_js( __( 'Header', 'wc-bouncer-whatsapp' ) ); ?></span>';
+        html += '<div class="bouncer-media-field">';
+        html += '<input type="text" class="bouncer-form-input" name="cloud_template_config[template_media][' + escapeHtml(templateName) + ']" value="" placeholder="<?php echo esc_js( __( 'https://… or {meta:_invoice_url}', 'wc-bouncer-whatsapp' ) ); ?>">';
+        html += '<button type="button" class="bouncer-btn bouncer-btn-secondary bouncer-btn-sm select-template-media-btn"><span class="dashicons dashicons-admin-media"></span> <?php echo esc_js( __( 'Media Library', 'wc-bouncer-whatsapp' ) ); ?></button>';
+        html += '</div>';
+        html += '</div>';
+        html += '<div class="bouncer-template-button-rows" data-template="' + escapeHtml(templateName) + '"></div>';
 
         for (var i = 1; i <= 10; i++) {
             html += '<div class="bouncer-variable-row">';
@@ -1958,6 +1978,8 @@ $has_instance = ! empty( $settings['instance_id'] );
         if (!$target.length) return;
 
         var template = templatesData.find(function(t) { return t.name === templateName; });
+        updateTemplateMediaRow(templateName, template);
+        renderTemplateButtonRows(templateName, template);
         var notes = template ? getTemplateComponentNotes(template) : [];
 
         if (!notes.length) {
@@ -1978,6 +2000,80 @@ $has_instance = ! empty( $settings['instance_id'] );
         $target.html(html).show();
     }
 
+    // Dynamic URL buttons: one mapping row per URL button whose URL contains {{n}}.
+    // The button index is the button's zero-based position in the template (Bouncer `buttonVariables` key).
+    // Until templates are fetched, server-rendered hidden inputs keep saved mappings from being dropped on save.
+    function renderTemplateButtonRows(templateName, template) {
+        var $container = $('.bouncer-template-button-rows').filter(function() {
+            return $(this).data('template') === templateName;
+        });
+        if (!$container.length || !template) return;
+
+        var current = {};
+        $container.find('[name]').each(function() {
+            var match = String(this.name).match(/\]\[(\d+)\]$/);
+            if (match) current[match[1]] = $(this).val();
+        });
+
+        var html = '';
+        var components = Array.isArray(template.components) ? template.components : [];
+        components.forEach(function(component) {
+            if (String(component.type || '').toUpperCase() !== 'BUTTONS' || !Array.isArray(component.buttons)) return;
+
+            component.buttons.forEach(function(button, index) {
+                if (String(button.type || '').toUpperCase() !== 'URL' || !hasTemplateVariables(button.url || '')) return;
+
+                var label = button.text || ('#' + (index + 1));
+                html += '<div class="bouncer-variable-row">';
+                html += '<span class="bouncer-variable-label" title="' + escapeHtml(label) + '"><?php echo esc_js( __( 'Btn', 'wc-bouncer-whatsapp' ) ); ?> ' + (index + 1) + '</span>';
+                html += buildPlaceholderSelect('cloud_template_config[template_buttons][' + escapeHtml(templateName) + '][' + index + ']', current[index] || '');
+                html += '</div>';
+            });
+        });
+
+        $container.html(html);
+    }
+
+    function updateTemplateMediaRow(templateName, template) {
+        var $row = $('.bouncer-template-media-row').filter(function() {
+            return $(this).data('template') === templateName;
+        });
+        if (!$row.length) return;
+
+        var components = template && Array.isArray(template.components) ? template.components : [];
+        var mediaFormats = ['IMAGE', 'VIDEO', 'DOCUMENT'];
+        var header = components.find(function(component) {
+            return String(component.type || '').toUpperCase() === 'HEADER'
+                && mediaFormats.indexOf(String(component.format || '').toUpperCase()) !== -1;
+        });
+
+        $row.data('mediaFormat', header ? String(header.format).toUpperCase() : '');
+        $row.toggle(!!header || $.trim($row.find('input[type="text"]').val()) !== '');
+    }
+
+    // Pick header media from the WordPress media library, filtered to the template's media type.
+    $(document).on('click', '.select-template-media-btn', function(e) {
+        e.preventDefault();
+
+        var $row = $(this).closest('.bouncer-template-media-row');
+        var $input = $row.find('input[type="text"]');
+        var libraryType = { IMAGE: 'image', VIDEO: 'video', DOCUMENT: 'application' }[$row.data('mediaFormat')] || '';
+
+        var frame = wp.media({
+            title: '<?php echo esc_js( __( 'Select header media', 'wc-bouncer-whatsapp' ) ); ?>',
+            button: { text: '<?php echo esc_js( __( 'Use this file', 'wc-bouncer-whatsapp' ) ); ?>' },
+            multiple: false,
+            library: libraryType ? { type: libraryType } : {}
+        });
+
+        frame.on('select', function() {
+            var attachment = frame.state().get('selection').first().toJSON();
+            $input.val(attachment.url).trigger('change');
+        });
+
+        frame.open();
+    });
+
     function getTemplateComponentNotes(template) {
         var notes = [];
         var components = Array.isArray(template.components) ? template.components : [];
@@ -1995,7 +2091,7 @@ $has_instance = ! empty( $settings['instance_id'] );
                 }
 
                 if (['IMAGE', 'VIDEO', 'DOCUMENT'].indexOf(format) !== -1) {
-                    notes.push(format.charAt(0) + format.slice(1).toLowerCase() + ': <?php echo esc_js( __( 'media header detected. A media URL/file mapping is required before this can be sent from the plugin.', 'wc-bouncer-whatsapp' ) ); ?>');
+                    notes.push(format.charAt(0) + format.slice(1).toLowerCase() + ': <?php echo esc_js( __( 'media header detected. Set the Header field to a public file URL or a placeholder such as {meta:_invoice_url}; WhatsApp rejects the send without it.', 'wc-bouncer-whatsapp' ) ); ?>');
                     return;
                 }
 
@@ -2009,7 +2105,7 @@ $has_instance = ! empty( $settings['instance_id'] );
                     var text = button.text || ('#' + (index + 1));
 
                     if (buttonType === 'URL' && hasTemplateVariables(button.url || '')) {
-                        notes.push('<?php echo esc_js( __( 'URL button', 'wc-bouncer-whatsapp' ) ); ?> "' + text + '": <?php echo esc_js( __( 'contains a variable. Button variable mapping needs the Bouncer component payload contract.', 'wc-bouncer-whatsapp' ) ); ?>');
+                        notes.push('<?php echo esc_js( __( 'URL button', 'wc-bouncer-whatsapp' ) ); ?> "' + text + '": <?php echo esc_js( __( 'contains a variable. Map what fills the link suffix in the Btn row below.', 'wc-bouncer-whatsapp' ) ); ?>');
                     } else if (buttonType === 'QUICK_REPLY' || buttonType === 'PHONE_NUMBER') {
                         notes.push(buttonType.replace('_', ' ').toLowerCase() + ' "' + text + '": <?php echo esc_js( __( 'no mapping needed.', 'wc-bouncer-whatsapp' ) ); ?>');
                     } else if (buttonType) {

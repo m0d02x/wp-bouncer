@@ -50,6 +50,14 @@ class WFCO_Bouncer_Send_Template extends WFCO_Call {
 			'variables'    => isset( $this->data['variables'] ) && is_array( $this->data['variables'] ) ? (object) $this->data['variables'] : (object) array(),
 		);
 
+		if ( ! empty( $this->data['header_media_url'] ) ) {
+			$body['headerMediaUrl'] = $this->data['header_media_url'];
+		}
+
+		if ( ! empty( $this->data['button_variables'] ) && is_array( $this->data['button_variables'] ) ) {
+			$body['buttonVariables'] = (object) $this->data['button_variables'];
+		}
+
 		$res = $this->make_wp_requests( $url, json_encode( $body ), $headers, BWF_CO::$POST );
 
 		WFCO_Bouncer_Debug::log( 'Cloud template sent to ' . $clean_number, array(

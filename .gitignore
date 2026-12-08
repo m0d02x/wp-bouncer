@@ -1,3 +1,4 @@
 .DS_Store
 *.zip
-includes/Integrations/FunnelKit/bouncer-debug.log
+*.log
+.omo/
