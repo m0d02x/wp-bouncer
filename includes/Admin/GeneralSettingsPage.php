@@ -417,7 +417,9 @@ class GeneralSettingsPage {
         if ( $this->updater ) {
             $this->updater->clear_cache();
 
-            // Force WordPress to re-check plugin updates immediately.
+            // Force WordPress to re-check plugin updates immediately. Its cached
+            // list must be dropped first, or wp_update_plugins() returns early.
+            delete_site_transient( 'update_plugins' );
             if ( function_exists( 'wp_update_plugins' ) ) {
                 wp_update_plugins();
             }
