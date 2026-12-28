@@ -631,7 +631,7 @@ $has_instance = ! empty( $settings['instance_id'] );
                                     </div>
                                     <div class="bouncer-mapping-content">
                                         <div class="bouncer-template-component-notes" data-template="<?php echo esc_attr( $tpl_name ); ?>"></div>
-                                        <div class="bouncer-variable-row bouncer-template-media-row" data-template="<?php echo esc_attr( $tpl_name ); ?>" <?php echo empty( $cloud_config['template_media'][ $tpl_name ] ) ? 'style="display:none;"' : ''; ?>>
+                                        <div class="bouncer-variable-row bouncer-template-media-row" data-template="<?php echo esc_attr( $tpl_name ); ?>">
                                             <span class="bouncer-variable-label"><?php esc_html_e( 'Header', 'wc-bouncer-whatsapp' ); ?></span>
                                             <div class="bouncer-media-field">
                                                 <input type="text" class="bouncer-form-input" name="cloud_template_config[template_media][<?php echo esc_attr( $tpl_name ); ?>]" value="<?php echo esc_attr( $cloud_config['template_media'][ $tpl_name ] ?? '' ); ?>" placeholder="<?php esc_attr_e( 'https://… or {meta:_invoice_url}', 'wc-bouncer-whatsapp' ); ?>">
@@ -1942,7 +1942,7 @@ $has_instance = ! empty( $settings['instance_id'] );
         html += '</div>';
         html += '<div class="bouncer-mapping-content">';
         html += '<div class="bouncer-template-component-notes" data-template="' + escapeHtml(templateName) + '"></div>';
-        html += '<div class="bouncer-variable-row bouncer-template-media-row" data-template="' + escapeHtml(templateName) + '" style="display:none;">';
+        html += '<div class="bouncer-variable-row bouncer-template-media-row" data-template="' + escapeHtml(templateName) + '">';
         html += '<span class="bouncer-variable-label"><?php echo esc_js( __( 'Header', 'wc-bouncer-whatsapp' ) ); ?></span>';
         html += '<div class="bouncer-media-field">';
         html += '<input type="text" class="bouncer-form-input" name="cloud_template_config[template_media][' + escapeHtml(templateName) + ']" value="" placeholder="<?php echo esc_js( __( 'https://… or {meta:_invoice_url}', 'wc-bouncer-whatsapp' ) ); ?>">';
@@ -1978,7 +1978,7 @@ $has_instance = ! empty( $settings['instance_id'] );
         if (!$target.length) return;
 
         var template = templatesData.find(function(t) { return t.name === templateName; });
-        updateTemplateMediaRow(templateName, template);
+        updateTemplateMediaFormat(templateName, template);
         renderTemplateButtonRows(templateName, template);
         var notes = template ? getTemplateComponentNotes(template) : [];
 
@@ -2034,7 +2034,8 @@ $has_instance = ! empty( $settings['instance_id'] );
         $container.html(html);
     }
 
-    function updateTemplateMediaRow(templateName, template) {
+    // The Header field is always shown; a detected media header only narrows the Media Library picker.
+    function updateTemplateMediaFormat(templateName, template) {
         var $row = $('.bouncer-template-media-row').filter(function() {
             return $(this).data('template') === templateName;
         });
@@ -2048,7 +2049,6 @@ $has_instance = ! empty( $settings['instance_id'] );
         });
 
         $row.data('mediaFormat', header ? String(header.format).toUpperCase() : '');
-        $row.toggle(!!header || $.trim($row.find('input[type="text"]').val()) !== '');
     }
 
     // Pick header media from the WordPress media library, filtered to the template's media type.
