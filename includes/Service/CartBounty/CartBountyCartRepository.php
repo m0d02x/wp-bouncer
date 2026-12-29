@@ -6,6 +6,9 @@ class CartBountyCartRepository {
     private const DEFAULT_WAITING_TIME_MINUTES = 60;
     private const MIN_WAITING_TIME_MINUTES     = 20;
 
+    /** How long after CartBounty's own email the matching WhatsApp may still be sent. */
+    private const EMAILED_WINDOW_SECONDS = 86400;
+
     private const DEFAULT_STEP_INTERVALS_MS = [
         1 => 300000,
         2 => 86400000,
@@ -59,8 +62,16 @@ class CartBountyCartRepository {
         ];
     }
 
-    /** @return array<int, array<string,mixed>> */
-    public function find_due_carts_for_step( int $admin_step, int $limit = 10 ): array {
+    /**
+     * Carts due for a step: either its interval has passed, or CartBounty has
+     * just sent the matching email (which advances wp_steps_completed and, on
+     * the last active email, sets wp_complete).
+     *
+     * @param int[] $sent_cart_ids Carts already messaged for this step; kept from filling the batch.
+     *
+     * @return array<int, array<string,mixed>>
+     */
+    public function find_due_carts_for_step( int $admin_step, int $limit = 10, array $sent_cart_ids = [] ): array {
         $admin_step = $this->normalize_admin_step( $admin_step );
         $limit      = max( 1, min( 100, $limit ) );
 
@@ -70,6 +81,8 @@ class CartBountyCartRepository {
 
         $steps_completed = $admin_step - 1;
         $cutoff          = $this->get_due_cutoff_mysql( $admin_step );
+        $emailed_since   = $this->get_emailed_since_mysql( $admin_step );
+        $sent_ids_sql    = implode( ',', array_map( 'intval', $sent_cart_ids ?: [ 0 ] ) );
         $date_column     = ( 1 === $admin_step ) ? 'time' : 'wp_last_sent';
         $table           = $this->get_table_name();
 
@@ -80,13 +93,16 @@ class CartBountyCartRepository {
                   AND phone != ''
                   AND cart_contents != ''
                   AND wp_unsubscribed != 1
-                  AND wp_complete != 1
-                  AND wp_steps_completed = %d
-                  AND `{$date_column}` < %s
-                ORDER BY time ASC
+                  AND (
+                    ( wp_complete != 1 AND wp_steps_completed = %d AND `{$date_column}` < %s )
+                    OR ( wp_steps_completed = %d AND wp_last_sent >= %s AND id NOT IN ({$sent_ids_sql}) )
+                  )
+                ORDER BY wp_steps_completed DESC, time ASC
                 LIMIT %d",
                 $steps_completed,
                 $cutoff,
+                $admin_step,
+                $emailed_since,
                 $limit
             ),
             'ARRAY_A'
@@ -120,7 +136,6 @@ class CartBountyCartRepository {
                   AND phone != ''
                   AND cart_contents != ''
                   AND wp_unsubscribed != 1
-                  AND wp_complete != 1
                 ORDER BY time DESC
                 LIMIT %d",
                 $limit
@@ -132,15 +147,26 @@ class CartBountyCartRepository {
     }
 
     /**
-     * Whether a cart row has crossed the due cutoff for the given step.
-     * Step 1 measures from the abandonment time; later steps from wp_last_sent.
+     * Whether a cart row is due for the given step, by the same rules as
+     * find_due_carts_for_step(). Step 1 measures from the abandonment time;
+     * later steps from wp_last_sent.
      */
     public function is_cart_due_for_step( array $cart, int $admin_step ): bool {
         if ( ! $this->table_exists() ) {
             return false;
         }
 
-        $admin_step  = $this->normalize_admin_step( $admin_step );
+        $admin_step      = $this->normalize_admin_step( $admin_step );
+        $steps_completed = (int) ( $cart['wp_steps_completed'] ?? 0 );
+
+        if ( $steps_completed === $admin_step ) {
+            return (string) ( $cart['wp_last_sent'] ?? '' ) >= $this->get_emailed_since_mysql( $admin_step );
+        }
+
+        if ( $steps_completed !== $admin_step - 1 || 1 === (int) ( $cart['wp_complete'] ?? 0 ) ) {
+            return false;
+        }
+
         $date_column = ( 1 === $admin_step ) ? 'time' : 'wp_last_sent';
         $cart_time   = trim( (string) ( $cart[ $date_column ] ?? '' ) );
 
@@ -178,9 +204,10 @@ class CartBountyCartRepository {
         $admin_step  = $this->normalize_admin_step( $admin_step );
         $interval_ms = self::DEFAULT_STEP_INTERVALS_MS[ $admin_step ];
         $steps       = $this->get_option_value( 'cartbounty_automation_steps', [] );
+        $step_index  = $admin_step - 1; // CartBounty stores its steps zero-based.
 
-        if ( is_array( $steps ) && isset( $steps[ $admin_step ] ) && is_array( $steps[ $admin_step ] ) ) {
-            $configured_interval = $steps[ $admin_step ]['interval'] ?? null;
+        if ( is_array( $steps ) && isset( $steps[ $step_index ] ) && is_array( $steps[ $step_index ] ) ) {
+            $configured_interval = $steps[ $step_index ]['interval'] ?? null;
 
             if ( is_numeric( $configured_interval ) && (int) $configured_interval > 0 ) {
                 $interval_ms = (int) $configured_interval;
@@ -217,13 +244,28 @@ class CartBountyCartRepository {
         return $admin_step;
     }
 
-    private function get_due_cutoff_mysql( int $admin_step ): string {
-        $now_timestamp = strtotime( $this->get_current_utc_mysql_time() );
+    /**
+     * Oldest wp_last_sent that still qualifies for a just-emailed step. Ends
+     * when the next step falls due, so one cart never gets two steps at once.
+     */
+    private function get_emailed_since_mysql( int $admin_step ): string {
+        $window = self::EMAILED_WINDOW_SECONDS;
 
-        if ( false === $now_timestamp ) {
-            $now_timestamp = time();
+        if ( $admin_step < 3 ) {
+            $window = min( $window, $this->get_step_interval_seconds( $admin_step + 1 ) );
         }
 
+        return gmdate( 'Y-m-d H:i:s', $this->get_current_utc_timestamp() - $window );
+    }
+
+    private function get_current_utc_timestamp(): int {
+        $now_timestamp = strtotime( $this->get_current_utc_mysql_time() . ' UTC' );
+
+        return false === $now_timestamp ? time() : $now_timestamp;
+    }
+
+    private function get_due_cutoff_mysql( int $admin_step ): string {
+        $now_timestamp    = $this->get_current_utc_timestamp();
         $interval_seconds = $this->get_step_interval_seconds( $admin_step );
 
         if ( 1 === $admin_step ) {

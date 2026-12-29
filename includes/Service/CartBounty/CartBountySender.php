@@ -59,7 +59,7 @@ class CartBountySender {
 
         foreach ( $steps as $step ) {
             $step  = (int) $step;
-            $carts = $this->repository->find_due_carts_for_step( $step, $limit );
+            $carts = $this->repository->find_due_carts_for_step( $step, $limit, $this->get_sent_cart_ids( $step ) );
 
             foreach ( $carts as $cart ) {
                 $cart_id = (int) ( $cart['id'] ?? 0 );
@@ -174,7 +174,7 @@ class CartBountySender {
 
         foreach ( $steps as $step ) {
             $step  = (int) $step;
-            $carts = $this->repository->find_due_carts_for_step( $step, self::BATCH_LIMIT );
+            $carts = $this->repository->find_due_carts_for_step( $step, self::BATCH_LIMIT, $this->get_sent_cart_ids( $step ) );
 
             foreach ( $carts as $cart ) {
                 $cart_id = (int) ( $cart['id'] ?? 0 );
@@ -208,6 +208,13 @@ class CartBountySender {
         $sent_map = $this->get_sent_map();
 
         return ! empty( $sent_map[ $cart_id ][ $step ] );
+    }
+
+    /** @return int[] */
+    private function get_sent_cart_ids( int $step ): array {
+        return array_keys(
+            array_filter( $this->get_sent_map(), static fn( $steps ) => ! empty( $steps[ $step ] ) )
+        );
     }
 
     public function mark_sent( int $cart_id, int $step ): void {
