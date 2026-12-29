@@ -68,19 +68,58 @@ class CartBountySender {
                     continue;
                 }
 
-                $preview[] = [
-                    'id'         => $cart_id,
-                    'name'       => trim( (string) ( $cart['name'] ?? '' ) . ' ' . (string) ( $cart['surname'] ?? '' ) ),
-                    'phone'      => (string) ( $cart['phone'] ?? '' ),
-                    'cart_total' => (string) ( $cart['cart_total'] ?? '' ),
-                    'currency'   => (string) ( $cart['currency'] ?? '' ),
-                    'step'       => $step,
-                    'time'       => (string) ( $cart['time'] ?? '' ),
-                ];
+                $preview[] = $this->summarize_cart( $cart, $step );
             }
         }
 
         return $preview;
+    }
+
+    /** @return array{id:int, name:string, phone:string, cart_total:string, currency:string, step:int, time:string} */
+    private function summarize_cart( array $cart, int $step ): array {
+        return [
+            'id'         => (int) ( $cart['id'] ?? 0 ),
+            'name'       => trim( (string) ( $cart['name'] ?? '' ) . ' ' . (string) ( $cart['surname'] ?? '' ) ),
+            'phone'      => (string) ( $cart['phone'] ?? '' ),
+            'cart_total' => (string) ( $cart['cart_total'] ?? '' ),
+            'currency'   => (string) ( $cart['currency'] ?? '' ),
+            'step'       => $step,
+            'time'       => (string) ( $cart['time'] ?? '' ),
+        ];
+    }
+
+    /**
+     * Send one step to one cart now, whether or not it is due or polling is
+     * enabled. A successful send is marked, so the scheduled check won't repeat it.
+     *
+     * @return array{success:bool, reason?:string, response_code:int, response_body:string}
+     */
+    public function send_now( int $cart_id, int $step ): array {
+        if ( $step < 1 || $step > 3 ) {
+            return $this->skipped_response( 'invalid_step' );
+        }
+
+        if ( '' === trim( (string) $this->settings->get( 'api_key', '' ) ) ) {
+            return $this->skipped_response( 'missing_api_key' );
+        }
+
+        $cart = $this->repository->get_cart( $cart_id );
+
+        if ( null === $cart || 0 !== (int) ( $cart['type'] ?? 0 ) || '' === (string) ( $cart['cart_contents'] ?? '' ) ) {
+            return $this->skipped_response( 'cart_unavailable' );
+        }
+
+        if ( 1 === (int) ( $cart['wp_unsubscribed'] ?? 0 ) ) {
+            return $this->skipped_response( 'unsubscribed' );
+        }
+
+        $response = $this->send_single( $cart, $step );
+
+        if ( ! empty( $response['success'] ) ) {
+            $this->mark_sent( $cart_id, $step );
+        }
+
+        return $response;
     }
 
     /**
@@ -151,6 +190,7 @@ class CartBountySender {
             'sent'    => [],
             'errors'  => [],
             'skipped' => '',
+            'carts'   => [], // Every cart attempted, with an 'outcome': sent, failed, or a skip reason.
         ];
 
         if ( empty( $this->settings->get( 'cartbounty_enabled', false ) ) ) {
@@ -189,13 +229,17 @@ class CartBountySender {
                 }
 
                 $response = $this->send_single( $cart, $step );
+                $outcome  = (string) ( $response['reason'] ?? 'failed' );
 
                 if ( ! empty( $response['success'] ) ) {
                     $this->mark_sent( $cart_id, $step );
                     $result['sent'][] = $cart_id;
+                    $outcome          = 'sent';
                 } elseif ( empty( $response['reason'] ) ) {
                     $result['errors'][] = $cart_id;
                 }
+
+                $result['carts'][] = $this->summarize_cart( $cart, $step ) + [ 'outcome' => $outcome ];
             }
         }
 

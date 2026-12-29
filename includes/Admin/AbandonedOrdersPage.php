@@ -67,6 +67,7 @@ class AbandonedOrdersPage {
         ];
         $sweep_result        = $this->state['sweep_result'] ?? null;
         $test_result         = $this->state['test_result'] ?? null;
+        $cart_send_result    = $this->state['cart_send_result'] ?? null;
         $pipeline            = $this->scanner->get_pipeline( 25 );
 
         $cartbounty_settings = [
@@ -102,6 +103,9 @@ class AbandonedOrdersPage {
                 break;
             case 'send_test':
                 $this->handle_send_test();
+                break;
+            case 'send_cart_step':
+                $this->handle_send_cart_step();
                 break;
         }
     }
@@ -144,13 +148,29 @@ class AbandonedOrdersPage {
     private function handle_run_sweep( bool $dry_run ): void {
         check_admin_referer( 'wc_bouncer_abandoned_sweep' );
 
+        $cartbounty_result = $this->cartbounty_sender->run_sweep( $dry_run );
+
         $this->state['sweep_result'] = [
             'dry_run'           => $dry_run,
             'result'            => $this->scanner->run_sweep( $dry_run ),
-            'cartbounty_result' => $this->cartbounty_sender->run_sweep( $dry_run ),
-            'cartbounty_preview' => $this->cartbounty_sender->get_due_cart_preview(),
+            'cartbounty_result' => $cartbounty_result,
+            // After a real run, sent carts are no longer due: show what was attempted instead.
+            'cartbounty_carts'  => $dry_run ? $this->cartbounty_sender->get_due_cart_preview() : $cartbounty_result['carts'],
         ];
         $this->state['active_tab'] = 'sweep';
+    }
+
+    private function handle_send_cart_step(): void {
+        check_admin_referer( 'wc_bouncer_send_cart_step' );
+
+        $cart_id = absint( wp_unslash( $_POST['cart_id'] ?? 0 ) );
+        $step    = absint( wp_unslash( $_POST['step'] ?? 0 ) );
+
+        $this->state['cart_send_result'] = $this->cartbounty_sender->send_now( $cart_id, $step ) + [
+            'cart_id' => $cart_id,
+            'step'    => $step,
+        ];
+        $this->state['active_tab'] = 'activity';
     }
 
     private function handle_send_test(): void {

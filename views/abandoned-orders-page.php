@@ -5,6 +5,7 @@
  * @var array      $config
  * @var array|null $sweep_result
  * @var array|null $test_result
+ * @var array|null $cart_send_result
  * @var string     $active_tab
  * @var array      $pipeline
  * @var array      $cartbounty_pipeline
@@ -21,6 +22,16 @@ $statuses = [
 ];
 
 $is_enabled = $cartbounty_pipeline['enabled'];
+
+$cb_skip_reasons = [
+    'no_template'      => __( 'No message template is set for this step.', 'wc-bouncer-whatsapp' ),
+    'invalid_phone'    => __( 'The phone number is missing or invalid.', 'wc-bouncer-whatsapp' ),
+    'empty_message'    => __( 'The message is empty.', 'wc-bouncer-whatsapp' ),
+    'missing_api_key'  => __( 'Bouncer API key is not configured.', 'wc-bouncer-whatsapp' ),
+    'cart_unavailable' => __( 'This cart no longer exists, is empty, or is no longer abandoned.', 'wc-bouncer-whatsapp' ),
+    'unsubscribed'     => __( 'This customer has unsubscribed.', 'wc-bouncer-whatsapp' ),
+    'invalid_step'     => __( 'Unknown step.', 'wc-bouncer-whatsapp' ),
+];
 ?>
 <div class="bouncer-admin-wrap">
 
@@ -260,6 +271,36 @@ $is_enabled = $cartbounty_pipeline['enabled'];
     <!-- Activity Tab -->
     <div id="activity" class="bouncer-tab-content <?php echo 'activity' === $active_tab ? 'active' : ''; ?>">
 
+        <?php if ( $cart_send_result ) :
+            $cb_send_ok     = ! empty( $cart_send_result['success'] );
+            $cb_send_reason = (string) ( $cart_send_result['reason'] ?? '' );
+            ?>
+            <div class="bouncer-alert bouncer-alert-<?php echo $cb_send_ok ? 'success' : 'error'; ?>">
+                <span class="dashicons <?php echo $cb_send_ok ? 'dashicons-yes-alt' : 'dashicons-dismiss'; ?>"></span>
+                <div class="bouncer-alert-content">
+                    <div class="bouncer-alert-title">
+                        <?php
+                        printf(
+                            $cb_send_ok
+                                /* translators: 1: step number, 2: cart ID */
+                                ? esc_html__( 'Step %1$d sent to cart #%2$d', 'wc-bouncer-whatsapp' )
+                                /* translators: 1: step number, 2: cart ID */
+                                : esc_html__( 'Step %1$d not sent to cart #%2$d', 'wc-bouncer-whatsapp' ),
+                            (int) $cart_send_result['step'],
+                            (int) $cart_send_result['cart_id']
+                        );
+                        ?>
+                    </div>
+                    <?php if ( '' !== $cb_send_reason ) : ?>
+                        <div><?php echo esc_html( $cb_skip_reasons[ $cb_send_reason ] ?? $cb_send_reason ); ?></div>
+                    <?php elseif ( ! $cb_send_ok ) : ?>
+                        <div><?php echo esc_html( sprintf( 'HTTP %d', (int) $cart_send_result['response_code'] ) ); ?></div>
+                        <div class="bouncer-response-box"><?php echo esc_html( $cart_send_result['response_body'] ); ?></div>
+                    <?php endif; ?>
+                </div>
+            </div>
+        <?php endif; ?>
+
         <?php $cb_carts = $cartbounty_pipeline['carts']; ?>
         <div class="bouncer-card">
             <div class="bouncer-card-header">
@@ -301,6 +342,7 @@ $is_enabled = $cartbounty_pipeline['enabled'];
                             <th style="width: 110px;"><?php esc_html_e( 'Total', 'wc-bouncer-whatsapp' ); ?></th>
                             <th style="width: 110px;"><?php esc_html_e( 'Abandoned', 'wc-bouncer-whatsapp' ); ?></th>
                             <th style="width: 170px;"><?php esc_html_e( 'Steps', 'wc-bouncer-whatsapp' ); ?></th>
+                            <th style="width: 130px;"><?php esc_html_e( 'Send now', 'wc-bouncer-whatsapp' ); ?></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -335,6 +377,37 @@ $is_enabled = $cartbounty_pipeline['enabled'];
                                             <?php esc_html_e( 'Sends next check', 'wc-bouncer-whatsapp' ); ?>
                                         </span>
                                     <?php endif; ?>
+                                </td>
+                                <td>
+                                    <?php foreach ( $cb_cart['steps'] as $cb_step ) :
+                                        $cb_confirm = sprintf(
+                                            $cb_step['was_sent']
+                                                /* translators: 1: step number, 2: phone number */
+                                                ? __( 'Step %1$d was already sent to %2$s. Send it again?', 'wc-bouncer-whatsapp' )
+                                                /* translators: 1: step number, 2: phone number */
+                                                : __( 'Send Step %1$d to %2$s now?', 'wc-bouncer-whatsapp' ),
+                                            (int) $cb_step['step'],
+                                            $cb_cart['phone']
+                                        );
+                                        ?>
+                                        <form method="post" class="bouncer-send-cart-step" data-confirm="<?php echo esc_attr( $cb_confirm ); ?>" style="margin: 2px 0;">
+                                            <?php wp_nonce_field( 'wc_bouncer_send_cart_step', '_wpnonce', true ); ?>
+                                            <input type="hidden" name="wc_bouncer_abandoned_action" value="send_cart_step" />
+                                            <input type="hidden" name="cart_id" value="<?php echo esc_attr( (string) $cb_cart['id'] ); ?>" />
+                                            <input type="hidden" name="step" value="<?php echo esc_attr( (string) $cb_step['step'] ); ?>" />
+                                            <button type="submit" class="bouncer-btn bouncer-btn-secondary bouncer-btn-sm">
+                                                <?php
+                                                echo esc_html(
+                                                    sprintf(
+                                                        /* translators: %d: step number */
+                                                        $cb_step['was_sent'] ? __( 'Resend Step %d', 'wc-bouncer-whatsapp' ) : __( 'Send Step %d', 'wc-bouncer-whatsapp' ),
+                                                        (int) $cb_step['step']
+                                                    )
+                                                );
+                                                ?>
+                                            </button>
+                                        </form>
+                                    <?php endforeach; ?>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
@@ -451,11 +524,10 @@ $is_enabled = $cartbounty_pipeline['enabled'];
                     <?php endif; ?>
                     <?php
                     $cb_result   = $sweep_result['cartbounty_result'] ?? null;
-                    $cb_preview  = $sweep_result['cartbounty_preview'] ?? [];
+                    $cb_rows     = $sweep_result['cartbounty_carts'] ?? [];
                     if ( $cb_result ) :
+                        $dry        = ! empty( $sweep_result['dry_run'] );
                         $cb_skipped = ! empty( $cb_result['skipped'] ) ? $cb_result['skipped'] : '';
-                        $cb_sent    = (array) ( $cb_result['sent'] ?? [] );
-                        $cb_errors  = (array) ( $cb_result['errors'] ?? [] );
                         ?>
                         <div class="bouncer-divider" style="margin: 20px 0;"></div>
                         <div class="bouncer-section-title" style="margin-bottom: 8px;">
@@ -476,7 +548,7 @@ $is_enabled = $cartbounty_pipeline['enabled'];
                                     ?>
                                 </div>
                             </div>
-                        <?php elseif ( ! empty( $cb_preview ) ) : ?>
+                        <?php elseif ( ! empty( $cb_rows ) ) : ?>
                             <table class="bouncer-table">
                                 <thead>
                                     <tr>
@@ -490,8 +562,8 @@ $is_enabled = $cartbounty_pipeline['enabled'];
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    <?php foreach ( $cb_preview as $cb_cart ) :
-                                        $is_sent = in_array( (int) $cb_cart['id'], array_map( 'intval', $cb_sent ), true );
+                                    <?php foreach ( $cb_rows as $cb_cart ) :
+                                        $cb_outcome = (string) ( $cb_cart['outcome'] ?? '' );
                                         ?>
                                         <tr>
                                             <td>#<?php echo esc_html( (string) $cb_cart['id'] ); ?></td>
@@ -505,14 +577,19 @@ $is_enabled = $cartbounty_pipeline['enabled'];
                                                     <span class="bouncer-status-badge" style="font-size: 11px; background: #fef3c7; color: #92400e;">
                                                         <?php esc_html_e( 'Candidate', 'wc-bouncer-whatsapp' ); ?>
                                                     </span>
-                                                <?php elseif ( $is_sent ) : ?>
+                                                <?php elseif ( 'sent' === $cb_outcome ) : ?>
                                                     <span class="bouncer-status-badge" style="font-size: 11px; background: #d1fae5; color: #065f46;">
                                                         <?php esc_html_e( 'Sent', 'wc-bouncer-whatsapp' ); ?>
                                                     </span>
-                                                <?php else : ?>
+                                                <?php elseif ( 'failed' === $cb_outcome ) : ?>
                                                     <span class="bouncer-status-badge" style="font-size: 11px; background: #fee2e2; color: #991b1b;">
                                                         <?php esc_html_e( 'Error', 'wc-bouncer-whatsapp' ); ?>
                                                     </span>
+                                                <?php else : ?>
+                                                    <span class="bouncer-status-badge" style="font-size: 11px; background: #f3f4f6; color: #6b7280;">
+                                                        <?php esc_html_e( 'Skipped', 'wc-bouncer-whatsapp' ); ?>
+                                                    </span>
+                                                    <div class="bouncer-form-description" style="margin: 4px 0 0 0;"><?php echo esc_html( $cb_skip_reasons[ $cb_outcome ] ?? $cb_outcome ); ?></div>
                                                 <?php endif; ?>
                                             </td>
                                         </tr>
@@ -649,6 +726,17 @@ $is_enabled = $cartbounty_pipeline['enabled'];
                 if (history.replaceState) {
                     history.replaceState(null, null, '#' + slug);
                 }
+            });
+        });
+
+        // Manual sends message a real customer: confirm first, then block double clicks.
+        document.querySelectorAll('.bouncer-send-cart-step').forEach(function(form) {
+            form.addEventListener('submit', function(e) {
+                if (!window.confirm(form.getAttribute('data-confirm'))) {
+                    e.preventDefault();
+                    return;
+                }
+                form.querySelector('button').disabled = true;
             });
         });
 
