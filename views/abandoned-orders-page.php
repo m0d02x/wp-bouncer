@@ -245,7 +245,7 @@ $cb_skip_reasons = [
                     </div>
 
                     <p class="bouncer-form-description" style="margin: 12px 0 0 0;">
-                        <?php esc_html_e( "Selected steps trigger WhatsApp messages alongside CartBounty's email automation at the same time intervals.", 'wc-bouncer-whatsapp' ); ?>
+                        <?php esc_html_e( "Selected steps trigger WhatsApp messages alongside CartBounty's email automation at the same time intervals. A step is only sent within 24 hours of falling due, so old carts are never messaged automatically.", 'wc-bouncer-whatsapp' ); ?>
                     </p>
 
                     <?php if ( empty( $cartbounty_table_exists ) ) : ?>

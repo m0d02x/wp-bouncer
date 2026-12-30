@@ -35,6 +35,12 @@ class CartBountyPhoneNormalizer {
                 return '';
             }
 
+            // Already international without the "+", e.g. 60187880969. Local numbers have
+            // at most 10 digits here, and some legitimately start with their country's code.
+            if ( strlen( $digits ) > 10 && 0 === strpos( $digits, $calling_code ) ) {
+                return '+' . $digits;
+            }
+
             $local_digits = ltrim( $digits, '0' );
 
             if ( '' === $local_digits ) {

@@ -11,7 +11,11 @@ use Bouncer\WooCommerce\WhatsApp\Settings\Settings;
 
 class CartBountySender {
     public const SENT_OPTION = 'wc_bouncer_cartbounty_sent';
+    public const FAILED_OPTION = 'wc_bouncer_cartbounty_failed';
     public const BATCH_LIMIT = 10;
+
+    /** Due carts read per step, so skipped or failing ones can't use up the batch. */
+    private const CANDIDATE_LIMIT = 200;
 
     private Settings $settings;
     private CartBountyCartRepository $repository;
@@ -210,13 +214,28 @@ class CartBountySender {
             return $result;
         }
 
-        $steps = (array) $this->settings->get( 'cartbounty_steps', [] );
+        $steps        = (array) $this->settings->get( 'cartbounty_steps', [] );
+        $failed       = get_option( self::FAILED_OPTION, [] );
+        $failed       = is_array( $failed ) ? $failed : [];
+        $still_failed = [];
 
         foreach ( $steps as $step ) {
-            $step  = (int) $step;
-            $carts = $this->repository->find_due_carts_for_step( $step, self::BATCH_LIMIT, $this->get_sent_cart_ids( $step ) );
+            $step     = (int) $step;
+            $carts    = $this->repository->find_due_carts_for_step( $step, self::CANDIDATE_LIMIT, $this->get_sent_cart_ids( $step ) );
+            $failures = array_intersect_key( $failed[ $step ] ?? [], array_column( $carts, 'id', 'id' ) );
+            $attempts = 0;
+
+            // Newest first, but carts that failed before go last: they are retried only in spare places.
+            usort(
+                $carts,
+                static fn( $a, $b ) => [ $failures[ $a['id'] ] ?? 0, $b['time'] ] <=> [ $failures[ $b['id'] ] ?? 0, $a['time'] ]
+            );
 
             foreach ( $carts as $cart ) {
+                if ( $attempts >= self::BATCH_LIMIT ) {
+                    break;
+                }
+
                 $cart_id = (int) ( $cart['id'] ?? 0 );
 
                 if ( $cart_id <= 0 || $this->was_sent( $cart_id, $step ) ) {
@@ -225,6 +244,7 @@ class CartBountySender {
 
                 if ( $dry_run ) {
                     $result['sent'][] = $cart_id;
+                    ++$attempts;
                     continue;
                 }
 
@@ -235,12 +255,22 @@ class CartBountySender {
                     $this->mark_sent( $cart_id, $step );
                     $result['sent'][] = $cart_id;
                     $outcome          = 'sent';
+                    ++$attempts;
+                    unset( $failures[ $cart_id ] );
                 } elseif ( empty( $response['reason'] ) ) {
                     $result['errors'][] = $cart_id;
+                    ++$attempts;
+                    $failures[ $cart_id ] = ( $failures[ $cart_id ] ?? 0 ) + 1;
                 }
 
                 $result['carts'][] = $this->summarize_cart( $cart, $step ) + [ 'outcome' => $outcome ];
             }
+
+            $still_failed[ $step ] = $failures;
+        }
+
+        if ( ! $dry_run ) {
+            update_option( self::FAILED_OPTION, $still_failed, false );
         }
 
         $this->prune_sent_map();
