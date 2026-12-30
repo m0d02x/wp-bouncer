@@ -215,7 +215,7 @@ class CartBountySender {
         }
 
         $steps        = (array) $this->settings->get( 'cartbounty_steps', [] );
-        $failed       = get_option( self::FAILED_OPTION, [] );
+        $failed       = get_option( $this->option_name( self::FAILED_OPTION ), [] );
         $failed       = is_array( $failed ) ? $failed : [];
         $still_failed = [];
 
@@ -270,7 +270,7 @@ class CartBountySender {
         }
 
         if ( ! $dry_run ) {
-            update_option( self::FAILED_OPTION, $still_failed, false );
+            update_option( $this->option_name( self::FAILED_OPTION ), $still_failed, false );
         }
 
         $this->prune_sent_map();
@@ -304,9 +304,14 @@ class CartBountySender {
     }
 
     public function get_sent_map(): array {
-        $sent_map = function_exists( 'get_option' ) ? call_user_func( 'get_option', self::SENT_OPTION, [] ) : [];
+        $sent_map = function_exists( 'get_option' ) ? call_user_func( 'get_option', $this->option_name( self::SENT_OPTION ), [] ) : [];
 
         return is_array( $sent_map ) ? $sent_map : [];
+    }
+
+    /** Free and Pro number their carts separately, so each keeps its own records. */
+    private function option_name( string $option ): string {
+        return $this->repository->is_pro() ? $option . '_pro' : $option;
     }
 
     public function prune_sent_map( int $max_age_days = 90 ): void {
@@ -525,7 +530,7 @@ class CartBountySender {
 
     private function update_sent_map( array $sent_map ): void {
         if ( function_exists( 'update_option' ) ) {
-            call_user_func( 'update_option', self::SENT_OPTION, $sent_map, false );
+            call_user_func( 'update_option', $this->option_name( self::SENT_OPTION ), $sent_map, false );
         }
     }
 

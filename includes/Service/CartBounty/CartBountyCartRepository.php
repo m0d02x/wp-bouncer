@@ -2,6 +2,11 @@
 
 namespace Bouncer\WooCommerce\WhatsApp\Service\CartBounty;
 
+/**
+ * Reads carts from whichever CartBounty edition is active. Pro keeps its own
+ * table and options, stores cart dates in site time (free: UTC) and step
+ * intervals in minutes (free: milliseconds), and can exclude single carts.
+ */
 class CartBountyCartRepository {
     private const DEFAULT_WAITING_TIME_MINUTES = 60;
     private const MIN_WAITING_TIME_MINUTES     = 20;
@@ -12,10 +17,10 @@ class CartBountyCartRepository {
     /** How long after CartBounty's own email the matching WhatsApp may still be sent. */
     private const EMAILED_WINDOW_SECONDS = 86400;
 
-    private const DEFAULT_STEP_INTERVALS_MS = [
-        1 => 300000,
-        2 => 86400000,
-        3 => 172800000,
+    private const DEFAULT_STEP_INTERVALS_SECONDS = [
+        1 => 300,
+        2 => 86400,
+        3 => 172800,
     ];
 
     private $db;
@@ -54,15 +59,9 @@ class CartBountyCartRepository {
         return $this->table_exists();
     }
 
-    /** @return array{plugin_active:bool, table_exists:bool, table:string} */
-    public function get_status(): array {
-        $table_exists = $this->table_exists();
-
-        return [
-            'plugin_active' => $table_exists,
-            'table_exists'  => $table_exists,
-            'table'         => $this->get_table_name(),
-        ];
+    /** Whether CartBounty Pro is active. Its main file defines this constant. */
+    public function is_pro(): bool {
+        return defined( 'CARTBOUNTY_PRO_TABLE_NAME' );
     }
 
     /**
@@ -90,6 +89,7 @@ class CartBountyCartRepository {
         $sent_ids_sql    = implode( ',', array_map( 'intval', $sent_cart_ids ?: [ 0 ] ) );
         $date_column     = ( 1 === $admin_step ) ? 'time' : 'wp_last_sent';
         $table           = $this->get_table_name();
+        $excluded_sql    = $this->get_excluded_sql();
 
         $rows = $this->db->get_results(
             $this->db->prepare(
@@ -98,6 +98,7 @@ class CartBountyCartRepository {
                   AND phone != ''
                   AND cart_contents != ''
                   AND wp_unsubscribed != 1
+                  {$excluded_sql}
                   AND id NOT IN ({$sent_ids_sql})
                   AND `{$date_column}` >= %s
                   AND (
@@ -135,7 +136,8 @@ class CartBountyCartRepository {
             return [];
         }
 
-        $table = $this->get_table_name();
+        $table        = $this->get_table_name();
+        $excluded_sql = $this->get_excluded_sql();
 
         $rows = $this->db->get_results(
             $this->db->prepare(
@@ -144,6 +146,7 @@ class CartBountyCartRepository {
                   AND phone != ''
                   AND cart_contents != ''
                   AND wp_unsubscribed != 1
+                  {$excluded_sql}
                 ORDER BY time DESC
                 LIMIT %d",
                 $limit
@@ -208,35 +211,45 @@ class CartBountyCartRepository {
     }
 
     public function get_step_interval_seconds( int $admin_step ): int {
-        $admin_step  = $this->normalize_admin_step( $admin_step );
-        $interval_ms = self::DEFAULT_STEP_INTERVALS_MS[ $admin_step ];
-        $steps       = $this->get_option_value( 'cartbounty_automation_steps', [] );
-        $step_index  = $admin_step - 1; // CartBounty stores its steps zero-based.
+        $admin_step = $this->normalize_admin_step( $admin_step );
+        $steps      = $this->get_option_value( $this->get_name_prefix() . 'automation_steps', [] );
+        $step_index = $admin_step - 1; // CartBounty stores its steps zero-based.
 
         if ( is_array( $steps ) && isset( $steps[ $step_index ] ) && is_array( $steps[ $step_index ] ) ) {
             $configured_interval = $steps[ $step_index ]['interval'] ?? null;
 
             if ( is_numeric( $configured_interval ) && (int) $configured_interval > 0 ) {
-                $interval_ms = (int) $configured_interval;
+                return $this->is_pro()
+                    ? (int) $configured_interval * 60
+                    : max( 1, intdiv( (int) $configured_interval, 1000 ) );
             }
         }
 
-        return max( 1, (int) floor( $interval_ms / 1000 ) );
+        return self::DEFAULT_STEP_INTERVALS_SECONDS[ $admin_step ];
     }
 
     public function get_waiting_time_minutes(): int {
-        $waiting_time = $this->get_option_value( 'cartbounty_waiting_time', self::DEFAULT_WAITING_TIME_MINUTES );
+        $name         = $this->get_name_prefix() . 'waiting_time';
+        $waiting_time = $this->get_option_value( $name, self::DEFAULT_WAITING_TIME_MINUTES );
         $waiting_time = is_numeric( $waiting_time ) ? (int) $waiting_time : self::DEFAULT_WAITING_TIME_MINUTES;
         $waiting_time = max( self::MIN_WAITING_TIME_MINUTES, $waiting_time );
 
-        $waiting_time = $this->apply_filter_value( 'cartbounty_waiting_time', $waiting_time );
+        $waiting_time = $this->apply_filter_value( $name, $waiting_time );
         $waiting_time = is_numeric( $waiting_time ) ? (int) $waiting_time : self::DEFAULT_WAITING_TIME_MINUTES;
 
         return max( self::MIN_WAITING_TIME_MINUTES, $waiting_time );
     }
 
-    private function get_table_name(): string {
-        return $this->db->prefix . 'cartbounty';
+    public function get_table_name(): string {
+        return $this->db->prefix . ( $this->is_pro() ? \constant( 'CARTBOUNTY_PRO_TABLE_NAME' ) : 'cartbounty' );
+    }
+
+    private function get_name_prefix(): string {
+        return $this->is_pro() ? 'cartbounty_pro_' : 'cartbounty_';
+    }
+
+    private function get_excluded_sql(): string {
+        return $this->is_pro() ? 'AND wp_excluded != 1' : '';
     }
 
     private function normalize_admin_step( int $admin_step ): int {
@@ -262,18 +275,20 @@ class CartBountyCartRepository {
             $window = min( $window, $this->get_step_interval_seconds( $admin_step + 1 ) );
         }
 
-        return gmdate( 'Y-m-d H:i:s', $this->get_current_utc_timestamp() - $window );
+        return gmdate( 'Y-m-d H:i:s', $this->get_cart_clock_timestamp() - $window );
     }
 
-    private function get_current_utc_timestamp(): int {
-        $now_timestamp = strtotime( $this->get_current_utc_mysql_time() . ' UTC' );
-
-        return false === $now_timestamp ? time() : $now_timestamp;
+    /**
+     * "Now" on the clock the cart dates use, as if it were UTC. Only for
+     * building date strings to compare with those columns.
+     */
+    private function get_cart_clock_timestamp(): int {
+        return (int) strtotime( \current_time( 'mysql', ! $this->is_pro() ) . ' UTC' );
     }
 
     /** Latest cart date at which the step has been due for at least $overdue_seconds. */
     private function get_due_cutoff_mysql( int $admin_step, int $overdue_seconds = 0 ): string {
-        $now_timestamp    = $this->get_current_utc_timestamp();
+        $now_timestamp    = $this->get_cart_clock_timestamp();
         $interval_seconds = $this->get_step_interval_seconds( $admin_step ) + $overdue_seconds;
 
         if ( 1 === $admin_step ) {
@@ -297,13 +312,5 @@ class CartBountyCartRepository {
         }
 
         return \apply_filters( $filter_name, $value );
-    }
-
-    private function get_current_utc_mysql_time(): string {
-        if ( function_exists( 'current_time' ) ) {
-            return \current_time( 'mysql', true );
-        }
-
-        return gmdate( 'Y-m-d H:i:s' );
     }
 }

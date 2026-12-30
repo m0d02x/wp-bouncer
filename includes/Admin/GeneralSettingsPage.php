@@ -8,6 +8,7 @@ use Bouncer\WooCommerce\WhatsApp\Service\LoggerInterface;
 use Bouncer\WooCommerce\WhatsApp\Service\MetaKeyDiscovery;
 use Bouncer\WooCommerce\WhatsApp\Service\PlaceholderResolver;
 use Bouncer\WooCommerce\WhatsApp\Service\TemplateButtons;
+use Bouncer\WooCommerce\WhatsApp\Service\CartBounty\CartBountyCartRepository;
 use Bouncer\WooCommerce\WhatsApp\Service\TemplateMedia;
 use Bouncer\WooCommerce\WhatsApp\Settings\Settings;
 use WC_Order;
@@ -340,20 +341,11 @@ class GeneralSettingsPage {
     }
 
     private function get_cartbounty_status(): array {
-        global $wpdb;
-
-        $table  = $wpdb->prefix . 'cartbounty';
-        $exists = $wpdb->get_var(
-            $wpdb->prepare(
-                'SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = %s',
-                $table
-            )
-        );
+        $repository = new CartBountyCartRepository();
 
         return [
-            'available'     => (int) $exists > 0,
-            'table'         => $table,
-            'plugin_active' => class_exists( 'CartBounty', false ) || defined( 'CARTBOUNTY_VERSION' ),
+            'available' => $repository->is_available(),
+            'table'     => $repository->get_table_name(),
         ];
     }
 

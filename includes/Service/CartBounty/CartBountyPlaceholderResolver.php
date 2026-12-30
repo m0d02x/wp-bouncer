@@ -250,7 +250,7 @@ class CartBountyPlaceholderResolver {
             }
 
             $qty  = $item['quantity'] ?? 1;
-            $name = $item['name'] ?? '';
+            $name = $item['product_title'] ?? $item['name'] ?? '';
 
             if ( empty( $name ) ) {
                 $product_id = $item['product_id'] ?? '';
